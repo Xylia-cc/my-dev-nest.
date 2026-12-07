@@ -289,14 +289,17 @@
       });
     });
 
-    // 1.5) 共享子件识别：同一子件出现在多个父件展开中
+    // 1.5) 共享子件识别：同一子件出现在多个【实例】展开中
+    //   ★ 按 (父件, 关系类别) 计数，而非只按父件 —— 同父件的供应商组与单一组
+    //     若用同一子件，二者同样需要竞争这份库存，必须走共享分配（Phase 2）
     var childParents = new Map();
     bomByParent.forEach(function (pobj) {
-      pobj.groups.forEach(function (group) {
+      pobj.groups.forEach(function (group, cat) {
+        var instKey = pobj.parent + '|' + cat;
         group.slots.forEach(function (slot) {
           slot.children.forEach(function (c) {
             if (!childParents.has(c.child)) childParents.set(c.child, new Set());
-            childParents.get(c.child).add(pobj.parent);
+            childParents.get(c.child).add(instKey);
           });
         });
       });
@@ -355,10 +358,21 @@
         warnings.push('需求中的父件『' + p + '』在 BOM 关系里不存在，跳过');
         return;
       }
-      if (!demandInfo.has(p)) demandInfo.set(p, { salesByWh: new Map(), demandByWh: new Map(), demandByWhCat: new Map() });
+      if (!demandInfo.has(p))       demandInfo.set(p, { salesByWh: new Map(), salesByWhCat: new Map(), demandByWh: new Map(), demandByWhCat: new Map() });
       var info = demandInfo.get(p);
       var s = num(r.销量, 0);
-      if (s > 0) info.salesByWh.set(w, s); // 销量按仓库存储（不再取全仓最大值）
+      // ★ 销量按 (仓库, 关系类别) 分别存储 —— 同父件不同类别的需求行可能有不同销量，
+      //   若只按仓库存会被后写的行覆盖，导致该父件各组的 childSales 相同、排序失效。
+      //   同一 (仓库,类别) 有多行时取最大（与旧口径"销量按仓库取"一致）。
+      if (s > 0) {
+        var salesKey = w + '||' + cat;
+        if (!info.salesByWhCat.has(salesKey) || info.salesByWhCat.get(salesKey) < s) {
+          info.salesByWhCat.set(salesKey, s);
+        }
+        if (!info.salesByWh.has(w) || info.salesByWh.get(w) < s) {
+          info.salesByWh.set(w, s);
+        }
+      }
       var d = num(r.需求, 0);
       if (d > 0) {
         info.demandByWh.set(w, (info.demandByWh.get(w) || 0) + d); // 总需求累加
@@ -375,43 +389,55 @@
     var instances = [];
 
     bomByParent.forEach(function (pobj, parent) {
-      var info = demandInfo.get(parent) || { salesByWh: new Map(), demandByWh: new Map(), demandByWhCat: new Map() };
-      var hasSingleGroup = pobj.groups.has('single');
+      var info = demandInfo.get(parent) || { salesByWh: new Map(), salesByWhCat: new Map(), demandByWh: new Map(), demandByWhCat: new Map() };
 
       // 仅从需求行驱动（无需求 → 不组装）
       info.demandByWh.forEach(function (totalDemand, wh) {
-        // 判断该(父件,仓库)是否有多个类别的需求行
-        var catsInDemand = [];
-        info.demandByWhCat.forEach(function (d, key) {
-          if (key.startsWith(wh + '||')) catsInDemand.push(key.split('||')[1]);
+        // ── 该(父件,仓库)的需求按「关系类别」分配给各组装组 ──
+        //   ★ 规则（2026-12-07 用户明确）：各组按【各自对应类别】的需求封顶
+        //     · 组「供应商子件」用需求表里标了「供应商子件」的需求行
+        //     · 组「单一子件」  用需求表里标了「单一子件」的需求行
+        //   ★ 早期实现遗留的「共用池 D + 供应商已组多少就扣另一组」已删除
+        //
+        //   分配步骤：
+        //     1) 各组先认领自己类别的需求行 → dCat
+        //     2) 已被认领的需求合计 matched
+        //     3) 剩余未认领需求 residual = totalDemand − matched
+        //        → 只在没有别的组认领需求时，才整份给本组（防止需求凭空丢失）
+        var demandByCat = new Map();   // cat → 该组认领的需求
+        var matched = 0;
+        pobj.groups.forEach(function (group, cat) {
+          if (group.slots.size === 0) return;
+          var d = info.demandByWhCat.get(wh + '||' + cat) || 0;
+          demandByCat.set(cat, d);
+          matched += d;
         });
-        var hasMultiCat = catsInDemand.length > 1;
 
         pobj.groups.forEach(function (group, cat) {
           if (group.slots.size === 0) return;
 
-          var demandQty;
-          if (hasMultiCat) {
-            // 多行需求：按类别分别匹配，无需求则跳过
-            demandQty = info.demandByWhCat.get(wh + '||' + cat) || 0;
-            if (demandQty <= 0) return;
-          } else {
-            // 单行需求：作为总需求分配给所有 BOM 组
+          var demandQty = demandByCat.get(cat) || 0;
+          if (demandQty <= 0) {
+            // 本组没有自己类别的需求行
+            //   · 若已有别的组认领了需求 → 本组不参与（各组按各自需求，无需求即不组）
+            //   · 若没人认领（如 BOM 只有一组、需求却标了别的类别）→ 用总需求兜底
+            if (matched > 0) return;
             demandQty = totalDemand;
           }
 
-          // 显示用需求：多行时各自显示；单行时若同时存在单一+供应商组 → 供应商组显示 0
-          var displayDemand = (hasSingleGroup && cat === 'supplier' && !hasMultiCat) ? 0 : demandQty;
-          var whSales = info.salesByWh.has(wh) ? info.salesByWh.get(wh) : 0; // ★ 按仓库取销量
+          // ★ 销量按 (仓库, 关系类别) 取 —— 同父件不同组各用自己需求行的销量（规则① 的排序依据）
+          var whSales = info.salesByWhCat.has(wh + '||' + cat)
+            ? info.salesByWhCat.get(wh + '||' + cat)
+            : (info.salesByWh.has(wh) ? info.salesByWh.get(wh) : 0);
           instances.push({
             parent: parent,
             warehouse: wh,
             category: cat,
             sales: whSales,           // 按仓库各自的销量
-            demandQty: displayDemand,
-            totalDemand: demandQty,   // 封顶用
+            demandQty: demandQty,
+            totalDemand: demandQty,   // 封顶用：各组按自身类别需求
             group: group,
-            independentCap: hasMultiCat // 多行需求时各组独立封顶
+            independentCap: true      // ★ 各组按各自需求独立封顶（不再有"共用池 D"）
           });
         });
       });
@@ -439,19 +465,12 @@
     var consumed = [];
 
     byWh.forEach(function (ilist, wh) {
-      // 按关系类别分批次
-      var supplierInsts = [];
-      var singleInsts = [];
-      ilist.forEach(function (inst) {
-        if (inst.category === 'supplier') supplierInsts.push(inst);
-        else singleInsts.push(inst);
-      });
+      // ★ 单批次处理：该仓所有实例（供应商组 + 单一组）一起参与分配
+      //   共享子件按「子件销量 = 父件日均 × 配比」跨组统一降序分配（规则①）
+      //   ★ 早期实现遗留的「供应商组优先」已删除 —— 供应商组不再无条件先于单一组取料
 
-      // 记录供应商组已组装量
-      var supplierAssembled = new Map();
-
-      // 处理一个关系类别批次
-      function processBatch(insts, isSupplierBatch) {
+      // 处理本仓全部实例
+      function processBatch(insts) {
         if (insts.length === 0) return;
 
         // ── Phase 1: 计算理论组装量（只读 pool，不扣减） ──
@@ -476,11 +495,8 @@
             if (limiting == null || cap < limiting.cap) limiting = slotCaps[slotCaps.length - 1];
           });
 
-          var totalDemand = inst.totalDemand;
-          var effectiveDemand = totalDemand;
-          if (!isSupplierBatch && supplierAssembled.has(inst.parent) && !inst.independentCap) {
-            effectiveDemand = Math.max(0, totalDemand - supplierAssembled.get(inst.parent));
-          }
+          // ★ 各组按【自身对应类别】的需求封顶，不再因另一组已组而扣减
+          var effectiveDemand = inst.totalDemand;
           var k_theory = limiting ? limiting.cap : 0;
           if (capByDemand) k_theory = Math.min(k_theory, effectiveDemand);
           if (k_theory < 0) k_theory = 0;
@@ -535,12 +551,10 @@
           needs.sort(function (a, b) { return b.childSales - a.childSales; });
 
           // 依次分配：高销量的实例优先拿够所需库存
+          // ★ 跨组统一排序：供应商组与单一组在同一个竞争池里，按 childSales 降序（规则①）
           needs.forEach(function (n) {
             var t = theories[n.tIdx];
             var effectiveDemand = t.inst.totalDemand;
-            if (!isSupplierBatch && supplierAssembled.has(t.inst.parent)) {
-              effectiveDemand = Math.max(0, t.inst.totalDemand - supplierAssembled.get(t.inst.parent));
-            }
             // 该实例对此共享子件的实际所需库存
             // ★ 只拿 min(需求, k_theory) 套所需的量，避免多拿造成浪费
             var needQty = Math.min(effectiveDemand, t.k_theory) * n.ratio;
@@ -606,11 +620,8 @@
           }
 
           function effectiveDemandOf(t) {
-            var ed = t.inst.totalDemand;
-            if (!isSupplierBatch && supplierAssembled.has(t.inst.parent)) {
-              ed = Math.max(0, ed - supplierAssembled.get(t.inst.parent));
-            }
-            return ed;
+            // ★ 各组按自身需求封顶（不再扣减另一组已组量）
+            return t.inst.totalDemand;
           }
 
           // 实例 t 假设能额外拿到 extra（Map child→额外量）时，最多能组多少套
@@ -774,10 +785,6 @@
           var categoryLabel = catLabel(inst.category);
           var demandQty = inst.demandQty;
           var totalDemand = inst.totalDemand;
-
-          if (k > 0 && isSupplier) {
-            supplierAssembled.set(inst.parent, (supplierAssembled.get(inst.parent) || 0) + k);
-          }
 
           // ★ 三批次划分：每个批次都是一套完整 BOM 方案，保证「同一关系标签下不混用替代件/主件」
           //   关系1 = 纯替代件批次：所有替换组都用替代件 → 套数 = 各替代件容量的【最小值】rel1Sets
@@ -1078,10 +1085,8 @@
           });
 
           // bottleneck text
+          // ★ 各组按自身需求封顶（无跨组扣减）
           var effectiveDemand = totalDemand;
-          if (!isSupplier && supplierAssembled.has(inst.parent) && !inst.independentCap) {
-            effectiveDemand = Math.max(0, totalDemand - supplierAssembled.get(inst.parent));
-          }
 
           var bottleneckText = '';
           if (isSupplier) {
@@ -1095,7 +1100,7 @@
             var limChild = lim && lim.children && lim.children.length ? lim.children[0].child : (lim ? lim.slotKey : '');
             bottleneckText = '瓶颈=' + limChild + '(可组' + lim.cap + '套';
             if (effectiveDemand < demandQty) {
-              bottleneckText += ', 供应商已组' + (supplierAssembled.get(inst.parent) || 0) + '套后有效需求=' + effectiveDemand;
+              bottleneckText += ', 有效需求=' + effectiveDemand;
             }
             bottleneckText += ' < 需求' + demandQty + ')';
             if (limChild && isShared(limChild)) {
@@ -1120,9 +1125,8 @@
         });
       }
 
-      // 供应商组先处理，然后单一组
-      processBatch(supplierInsts, true);
-      processBatch(singleInsts, false);
+      // ★ 单批次：供应商组与单一组一起参与分配，共享料按 childSales 跨组统一排序（规则①）
+      processBatch(ilist);
     });
 
     // 消耗汇总（按 仓库||子件 聚合）
