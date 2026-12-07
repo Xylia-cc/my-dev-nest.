@@ -43,18 +43,30 @@ const RULES = [
  *  - .workbuddy/memory/：历史工作日志，属于叙述性记录，不是可执行依赖
  *  - %USERPROFILE%：Windows 环境变量引用，是【正确做法】，不是硬编码
  *  - 8899：默认值，且 serve_lan.sh / serve_static.js 均支持 PORT 覆盖
+ *  - 本扫描器自身：规则定义里必然出现被扫描的字面量
+ *  - 打包脚本里的模板文本：生成的指南/清单中的示例路径，属说明性内容
  */
 const DOC_ONLY = /\.(md|example)$/;
 const MEMORY = /^\.workbuddy\/memory\//;
 const ENV_VAR_REF = /%USERPROFILE%|%HOME%|\$HOME/;
 const PORT_WITH_OVERRIDE = /publish\/(serve_lan\.sh|serve_static\.js)$/;
+const SELF = /publish\/scan_env_deps\.js$/;
+const TEMPLATE_TEXT = /publish\/package_(delivery|migration)\.js$/;
 
 function isHarmless(rel, lineTxt) {
   if (DOC_ONLY.test(rel)) return true;
   if (MEMORY.test(rel)) return true;
   if (ENV_VAR_REF.test(lineTxt)) return true;
+  if (SELF.test(rel)) return true;
   if (lineTxt.trim().startsWith('#') || lineTxt.trim().startsWith('//')) return true;
   return false;
+}
+
+/** 打包脚本中，处于模板字符串（反引号）内的行属说明性内容 */
+function inTemplateString(rel, lineTxt) {
+  if (!TEMPLATE_TEXT.test(rel)) return false;
+  // 形如 "node publish/serve_static.js     # → http://127.0.0.1:8899/" 或含 \\ 转义的路径示例
+  return /#\s*→|例如|\\\`|解压到/.test(lineTxt);
 }
 
 console.log('=== 交付包环境依赖扫描 ===');
@@ -83,7 +95,7 @@ for (const f of files) {
     }
     if (!hits.length) continue;
 
-    const real = hits.filter(h => !isHarmless(rel, h.lineTxt));
+    const real = hits.filter(h => !isHarmless(rel, h.lineTxt) && !inTemplateString(rel, h.lineTxt));
     // 端口类：仅当文件未提供 PORT 覆盖时才算问题
     const realFinal = rule.sev === 'low'
       ? (PORT_WITH_OVERRIDE.test(rel) ? [] : real)
