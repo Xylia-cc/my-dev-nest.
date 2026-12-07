@@ -49,6 +49,6 @@
 - **MEMORY.md 已精简**：17.7 KB → 14.2 KB（合并重复条目、压缩 Bug 记录，保留全部权威口径），解决注入截断。
 
 ## 附：本次用到的环境坑
-- **Node 读不了 `E:/1新建文件夹/桌面/分仓-组装/*.xlsx`**（长中文路径），但 `ls` 可以 → 用 Node `fs.readdirSync` + `copyFileSync` 复制到短路径再用。
+- **Node 读不了 `<业务模板目录>/分仓-组装/*.xlsx`**（长中文路径），但 `ls` 可以 → 用 Node `fs.readdirSync` + `copyFileSync` 复制到短路径再用。
 - 模板文件名是 `组装量计算模板-261207.xlsx`（**有连字符**），之前误写成 `组装量计算模板261207.xlsx`（无连字符）→ ENOENT。
 - Python `http.server` 在 Git Bash 下 `--dump-dom` 抓不到大文件 → 改用自写 `serve_tmp.js`（Node 静态服务器，带 MIME 与 Content-Length）。

@@ -2,7 +2,7 @@
 
 ## 用户操作
 ```
-cd D:\workbuddy\分仓组装计算
+cd <项目目录>
 git remote add origin https://github.com/<Xylia-cc>/<my-dev-nest.>.git
 ```
 → 实际仓库名按 `my-dev-nest` 处理（去掉尖括号占位符与尾点）。
@@ -52,5 +52,5 @@ GitHub 连接**时通时断**（本次 3 次 push 里 2 次超时）。排查用
 - **git 连不上时先重试**，别急着下"被墙"的结论
 
 ## 当前可用（不依赖 GitHub）
-- 局域网：`http://192.168.8.94:8899/`（HTTP 200 已验证）
+- 局域网：`http://<本机IP>:8899/`（HTTP 200 已验证）
 - 离线单文件版：`site/分仓组装量计算器-离线版.html`（977KB）

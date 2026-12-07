@@ -4,7 +4,7 @@
 用户反馈：**沙箱分享链接连自己都打不开**（截图 403「链接不完整」）。
 
 ## 彻底定位（读了 WorkBuddy 客户端源码）
-文件：`F:/0411/WorkBuddy/resources/app.asar.unpacked/resources/builtin-skills/cloudstudio-deploy/scripts/deploy.js`
+文件：`<WorkBuddy安装目录>/resources/app.asar.unpacked/resources/builtin-skills/cloudstudio-deploy/scripts/deploy.js`
 
 关键代码：
 ```js
@@ -28,7 +28,7 @@ async function getShareLink(spaceKey, port, expire = 157_680_000) {
 ```bash
 cd site && python -m http.server 8899 --bind 0.0.0.0
 ```
-访问 `http://192.168.8.33:8899/` —— 已验证 HTTP 200（28374 bytes），同一局域网内同事可直接打开。
+访问 `http://<本机IP>:8899/` —— 已验证 HTTP 200（28374 bytes），同一局域网内同事可直接打开。
 限制：你的电脑必须开着、公司网络需互通。
 
 ### ② 离线单文件版（立即可用，最稳）
