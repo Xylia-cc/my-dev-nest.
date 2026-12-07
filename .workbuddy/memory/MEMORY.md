@@ -98,9 +98,10 @@
 | 10-27 | `1743969` 关系2 少一子件 | 批次2 硬编码纯主件，隐含假设替代件已耗尽 | 批次2 改为「先用替代件，不够再主件」 |
 
 ## 跨电脑迁移（2026-12-07）
-- **迁移包**：`node publish/package_migration.js` → `dist/migrate-pkg-<时间戳>.zip`（约 2.33MB / 76 文件）。
-- **包内**：`git ls-files`+`git show` 导出的源码 + **`.workbuddy/memory/`（28 个记忆文件 → 新机 WorkBuddy 打开即读懂项目）** + `site/` 产物 + `repo.bundle`（20 提交历史）+ `迁移指南.md`。排除 node_modules / tmp / 历史发布目录 / engine_debug* / **GitHub token**。
-- 新机 3 步：解压到独立目录 → WorkBuddy 打开该目录 → （可选）`git clone repo.bundle 分仓组装计算` + 换 origin。发版链接不变。
+- **完整源码交付包**：`node publish/package_delivery.js` → **项目上级目录**的 `供应链管理系统_V1.0_完整源码交付包.zip`（2.42MB / 90 文件）。含源码 + **29 个记忆文件**（新机 WorkBuddy 打开即读懂项目）+ 8 份交付文档 + `samples/样例模板.xlsx`（脱敏合成）+ `site/` 产物 + `repo.bundle`（23 提交）。
+- **路径配置中心** `config/paths.js`（零依赖，自动加载 `.env`）：所有模板路径走 `cfg.template(name)` / `cfg.findTemplate(name)`，搜索顺序 = `.env` 的 `TEMPLATE_FILE` → `TEMPLATE_DIR` → `samples/` → `assembly_calculator/sample_files/`。找不到时抛**带操作指引**的错误而非崩溃。
+- **环境依赖扫描** `publish/scan_env_deps.js`：扫盘符/用户目录/内网IP/端口/密钥；**区分「说明性内容」与「真实依赖」**（.md/.env.example 示例、记忆文件历史叙述、`%USERPROFILE%` 引用均判无害）。最终 严重0/高危0/低危0。
+- **记忆脱敏** `publish/sanitize_memory.js`：本机IP/机器路径 → `<本机IP>`/`<业务模板目录>`/`<WorkBuddy安装目录>`（已处理 11 个文件）。
 - ★ **中文文件名打包坑**：`git archive --format=tar | tar -xf -` 会按本地 CP936 解码 UTF-8 名 → 中文名在磁盘阶段就乱码（`一键发布.bat`→`涓€閿甯_bat`）；`tar -a` 转 zip 会二次降级 → 必须用 `publish/zip_writer.js`（纯 Node，deflate + bit11 UTF-8 标志位）。
   ⚠️ `writeUInt32LE(0o100644 << 16, 38)` 会 `ERR_OUT_OF_RANGE` → 须写 `((0o100644 << 16) >>> 0)`。
 
