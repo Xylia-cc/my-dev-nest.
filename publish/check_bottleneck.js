@@ -1,8 +1,9 @@
 // 核查：17 处「异常」是否真有问题 —— 检查瓶颈料是否真的不够
 const XLSX = require('xlsx');
 const { compute } = require('../site/engine.js');
+const cfg = require('../config/paths.js');
 
-const wb = XLSX.readFile('E:/1新建文件夹/桌面/分仓-组装/组装量计算模板261106.xlsx');
+const wb = XLSX.readFile(cfg.template('组装量计算模板-261106', '瓶颈文案核查'));
 const inv = XLSX.utils.sheet_to_json(wb.Sheets['库存'], { header: 1 });
 const dem = XLSX.utils.sheet_to_json(wb.Sheets['需求'], { header: 1 });
 const res = compute(

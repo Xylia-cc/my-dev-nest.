@@ -2,17 +2,29 @@
 const XLSX = require('xlsx');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const cfg = require('../config/paths.js');
 
 const OLD = 'assembly_calculator/engine.js';       // 当前（已修复）
 const NEW = 'assembly_calculator/engine.js';
 
-const TEMPLATES = [
-  'E:/1新建文件夹/桌面/分仓-组装/组装量计算模板261106.xlsx',
-  'E:/1新建文件夹/桌面/分仓-组装/组装量计算模板261105.xlsx',
-  'E:/1新建文件夹/桌面/分仓-组装/组装量计算模板261105-新品.xlsx',
-  'E:/1新建文件夹/桌面/分仓-组装/组装量计算模板-c.xlsx'
-].filter(function (p) { return fs.existsSync(p); });
+// 模板清单：优先 samples/ 目录，其次 .env 的 TEMPLATE_DIR
+const TEMPLATE_NAMES = [
+  '组装量计算模板-261106',
+  '组装量计算模板-261105',
+  '组装量计算模板-261105-新品',
+  '组装量计算模板-c',
+  '样例模板'          // 项目自带脱敏样例，保证任何机器上都能跑
+];
+const TEMPLATES = TEMPLATE_NAMES
+  .map(function (n) { return cfg.findTemplate(n); })
+  .filter(function (p) { return !!p; });
+
+if (!TEMPLATES.length) {
+  console.log('未找到任何模板文件，跳过多模板回归。');
+  console.log('请把模板放到 samples/ 目录，或在 .env 配置 TEMPLATE_DIR。');
+  console.log('已搜索目录:');
+  cfg.TEMPLATE_DIRS.forEach(function (d) { console.log('  - ' + d); });
+}
 
 // 完整性与总量校验
 function check(enginePath, file) {

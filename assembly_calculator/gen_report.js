@@ -1,9 +1,10 @@
 const XLSX = require("xlsx");
 const { compute } = require("./engine.js");
+const cfg = require("../config/paths.js");
 
-const TPL = "F:/下载/组装量计算模板(1).xlsx";
-const REF = "E:/1新建文件夹/桌面/11.xlsx";
-const OUT = "D:/workbuddy/分仓组装计算/assembly_calculator/组装量计算结果_比对报告.xlsx";
+const TPL = cfg.template("组装量计算模板", "生成与参考结果的比对报告");
+const REF = cfg.template("11", "参考结果表（用于比对）");
+const OUT = cfg.outPath("组装量计算结果_比对报告.xlsx", "reports");
 
 const wb = XLSX.readFile(TPL);
 const aoa = s => XLSX.utils.sheet_to_json(wb.Sheets[s], { header: 1 });

@@ -1,6 +1,8 @@
 const XLSX = require("xlsx");
-const TPL = "F:/下载/组装量计算模板(1).xlsx";
-const REF = "E:/1新建文件夹/桌面/11.xlsx";
+const cfg = require("../config/paths.js");
+
+const TPL = cfg.template("组装量计算模板", "算法比对（与参考实现对拍）");
+const REF = cfg.template("11", "参考结果表（用于比对）");
 
 const wb = XLSX.readFile(TPL);
 const get = s => XLSX.utils.sheet_to_json(wb.Sheets[s], { header: 1 }).slice(1).filter(r => r.some(c => c != null && c !== ""));

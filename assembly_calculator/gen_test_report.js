@@ -6,10 +6,12 @@
  *   - 「类别」= 该父件的「关系类别」（供应商子件/单一子件），由需求行主控、BOM 行兜底
  */
 const path = require('path');
-const XLSX = require('C:/Users/Administrator/.workbuddy/binaries/node/workspace/node_modules/xlsx');
+const XLSX = require('xlsx');
 const { compute } = require('./engine.js');
+const cfg = require('../config/paths.js');
 
-const TPL = 'E:/1新建文件夹/桌面/test模板.xlsx';
+// 模板路径：优先 samples/ 目录，其次 .env 的 TEMPLATE_DIR / TEMPLATE_FILE
+const TPL = cfg.template('test模板', '生成测试结果报告');
 const OUT = path.join(__dirname, 'test模板_计算结果.xlsx');
 
 const wbTpl = XLSX.readFile(TPL);
