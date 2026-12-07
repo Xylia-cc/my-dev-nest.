@@ -97,6 +97,13 @@
 | 10-23 | **单文件离线版脚本不执行** | xlsx 库源码含 HTML 标签字面量 → 浏览器提前结束 head/body | 内联时把库包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` |
 | 10-27 | `1743969` 关系2 少一子件 | 批次2 硬编码纯主件，隐含假设替代件已耗尽 | 批次2 改为「先用替代件，不够再主件」 |
 
+## 跨电脑迁移（2026-12-07）
+- **迁移包**：`node publish/package_migration.js` → `dist/migrate-pkg-<时间戳>.zip`（约 2.33MB / 76 文件）。
+- **包内**：`git ls-files`+`git show` 导出的源码 + **`.workbuddy/memory/`（28 个记忆文件 → 新机 WorkBuddy 打开即读懂项目）** + `site/` 产物 + `repo.bundle`（20 提交历史）+ `迁移指南.md`。排除 node_modules / tmp / 历史发布目录 / engine_debug* / **GitHub token**。
+- 新机 3 步：解压到独立目录 → WorkBuddy 打开该目录 → （可选）`git clone repo.bundle 分仓组装计算` + 换 origin。发版链接不变。
+- ★ **中文文件名打包坑**：`git archive --format=tar | tar -xf -` 会按本地 CP936 解码 UTF-8 名 → 中文名在磁盘阶段就乱码（`一键发布.bat`→`涓€閿甯_bat`）；`tar -a` 转 zip 会二次降级 → 必须用 `publish/zip_writer.js`（纯 Node，deflate + bit11 UTF-8 标志位）。
+  ⚠️ `writeUInt32LE(0o100644 << 16, 38)` 会 `ERR_OUT_OF_RANGE` → 须写 `((0o100644 << 16) >>> 0)`。
+
 ## 部署与验证
 - ⚠️ **沙箱链接无法对外分享（已读源码确认）**：分享链接由服务端 PaaS `/workspaces/{spaceKey}/links` 生成，令牌随平台会话注入，工具层拿不到 → **仅在 WorkBuddy 内嵌预览器可用**，外部一律 403「链接不完整」。
 - **GitHub Pages 发布（已上线）**：`bash publish/github_push.sh`（或 Windows 双击 `publish\一键发布.bat`）；token 存 `~/.workbuddy/github_token.txt`（600 权限，不在仓库）。
