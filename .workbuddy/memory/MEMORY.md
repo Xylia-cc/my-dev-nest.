@@ -84,36 +84,29 @@
 - slot 表子件列去掉 `(替代件)` 后缀（否则混合类型使整列变文本）。
 
 ## 沙箱环境坑
-1. **禁止覆盖写已有文件**（EPERM）→ 每次构建输出到全新目录或新文件名。
-2. ★ **`String.replace` 替换串不能含 `$`**（`` $` `` 会插入整个前缀 → 字符串指数膨胀 → OOM 被杀，无错误输出 exit 1）。**必须用函数形式** `html.replace(tag, function(){return rep;})`。
-3. **浏览器验证**：用系统 Chrome headless：`"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=15000 --dump-dom <url>`。`--dump-dom` 不触发交互，验证计算逻辑需**注入自测脚本**再 dump 提取 `<pre id="TESTOUT">`。
+1. **禁止覆盖写已有文件**（EPERM）→ 每次构建输出到全新目录或新文件名。**删除文件被 safe-delete 拦截** → 用 `mv` 移到 `.workbuddy/tmp/`。
+2. ★ **`String.replace` 替换串不能含 `$`**（`` $` `` 插入整个前缀 → 字符串指数膨胀 → OOM 被杀，无错误输出 exit 1）。**必须用函数形式** `html.replace(tag, function(){return rep;})`。
+3. **浏览器验证**：Chrome headless `"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=15000 --dump-dom <url>`。`--dump-dom` 不触发交互 → 需注入自测脚本再 dump 提取 `<pre id="TESTOUT">`。
+   - ⚠️ **headless 虚拟时间与 async/await 不兼容**：定时器快进但 Promise 微任务链跟不上 → dump 时结果区仍 HIDDEN，像"页面坏了"。**排查法**：绕过 UI 直接调 `AssemblyEngine.compute()`；要验 UI 交互则**延后 ≥4 秒**再查 DOM（`btnCalc` 的 async handler 需时间）。
+   - ⚠️ `render`/`runCompute` 等在闭包内**未暴露到 window** → 探针脚本无法直接调用，须走真实交互路径（注入 File + `dispatchEvent('change')` + `btnCalc.click()`）。
+   - 页面 >2MB 时 dump 为空 → 大文件改用 XHR 拉同源小文件，别内联 base64。
 4. `bash` 里 `node -e` 多层引号易被吃掉 → 长脚本写成 `.js` 文件执行。bash 缺 `sleep`/`chmod`/`timeout` → 用 `node -e` 的 setTimeout 替代。
-5. **删除文件被 safe-delete 拦截** → 用 `mv` 移到 `.workbuddy/tmp/`。
-6. **页面 >2MB 时 Chrome headless dump 为空** → 大文件测试改用 XHR 拉同源小文件，别内联 base64。
-7. ⚠️ **headless 虚拟时间与 async/await 不兼容**：`--virtual-time-budget` 快进定时器但 Promise 微任务链跟不上 → dump 时结果区仍 HIDDEN，像"页面坏了"。**排查法**：绕过 UI 直接调 `AssemblyEngine.compute()`。
 
 ## Bug 修复记录（精简）
-| 日期 | 现象 | 根因 | 修复 |
-|---|---|---|---|
-| 09-30 | `1806067` 组装 0 | Phase3 对替换组各 child 独立查 allocated | 合并 children 的 allocated 算 maxSets |
-| 09-30 | `1728820` 明细缺 `1752611` | rel1Sets 初值 0 使 `===0` 恒真 | 初值改 -1 哨兵 |
-| 10-05 | `1064109` 需求覆盖 | `Map<wh,demand>` 同键覆盖 | `demandByWhCat` 分存 + 多行独立封顶 |
-| 10-05 | `1621249` 组装 0 | 合并逻辑只累加 allocated | 共享取 allocated、非共享取 pool |
-| 10-06 | `1822750` 输出「覆盖0、消耗1」脏行 | 容量把库存相加再折算 | 三处改分别 floor 后相加 |
-| 10-07 | `1779470` 碎片被消耗 | consumeAlts 未取整到配比倍数 | `take = floor(take/ratio)*ratio` |
-| 10-07 | 剩余库存负数、对账不符 | ①共享主件 Phase4 重复扣 pool ②allocated 未结算 | 共享主件从 allocated 扣；每实例末尾结算 |
-| 10-15 | BOM 列交换即崩溃 | `warnings` 定义在 152 行但 128 行已用 | warnings 提前 + 中位数比较 |
-| 10-19 | 关系3 组内混用 | 批次3 右边界取**最大**容量 | 改取**最小**；主件扣减按可用量裁剪 |
-| 10-22 | **页面打开报错** | `index.html` 写 `SAMPLE_DATA.SAMPLE.bom`，实际导出 `{bom,...}` | 改 `SAMPLE_DATA.SAMPLE \|\| SAMPLE_DATA` + try/catch |
-| 10-23 | **打开就显示示例结果** | load 里自动 `runCompute(SAMPLE_DATA...)` | load 只确保 resultPanel 隐藏 |
-| 10-23 | **单文件离线版脚本不执行** | xlsx 库源码含 HTML 标签字面量 → 浏览器提前结束 head/body | 内联时把库包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` |
-| 10-27 | `1743969` 关系2 少一子件 | 批次2 硬编码纯主件，隐含假设替代件已耗尽 | 批次2 改为「先用替代件，不够再主件」 |
+| 日期 | 现象 | 根因 → 修复 |
+|---|---|---|
+| 09-30 | `1806067` 组装 0 / `1728820` 明细缺料 | 替换组各 child 独立查 allocated → 合并算 maxSets；rel1Sets 初值 0 改 -1 哨兵 |
+| 10-05 | `1064109` 需求覆盖 / `1621249` 组装 0 | `Map<wh,demand>` 同键覆盖 → `demandByWhCat` 分存；共享取 allocated、非共享取 pool |
+| 10-06~07 | 脏行 / 碎片被消耗 / 剩余负数对账不符 | 容量改为各子件分别 floor 后相加；`take=floor(take/ratio)*ratio`；共享主件从 allocated 扣、每实例末尾结算 |
+| 10-15 | BOM 列交换即崩溃 | `warnings` 定义在使用点之后 → 提前定义 + 中位数比较 |
+| 10-19 | 关系3 组内混用 | 批次3 右边界取**最大**容量 → 改取**最小**；主件扣减按可用量裁剪 |
+| 10-22~23 | 页面打开报错 / 打开就显示示例结果 / 离线版脚本不执行 | `SAMPLE_DATA.SAMPLE` 兼容写法 + try/catch；load 只隐藏结果区；xlsx 库源码包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` |
+| 10-27 | `1743969` 关系2 少一子件 | 批次2 硬编码纯主件 → 改为「先用替代件，不够再主件」 |
 
-## 跨电脑迁移（2026-12-07）
-- **完整源码交付包**：`node publish/package_delivery.js` → **项目上级目录**的 `供应链管理系统_V1.0_完整源码交付包.zip`（2.42MB / 90 文件）。含源码 + **29 个记忆文件**（新机 WorkBuddy 打开即读懂项目）+ 8 份交付文档 + `samples/样例模板.xlsx`（脱敏合成）+ `site/` 产物 + `repo.bundle`（23 提交）。
-- **路径配置中心** `config/paths.js`（零依赖，自动加载 `.env`）：所有模板路径走 `cfg.template(name)` / `cfg.findTemplate(name)`，搜索顺序 = `.env` 的 `TEMPLATE_FILE` → `TEMPLATE_DIR` → `samples/` → `assembly_calculator/sample_files/`。找不到时抛**带操作指引**的错误而非崩溃。
-- **环境依赖扫描** `publish/scan_env_deps.js`：扫盘符/用户目录/内网IP/端口/密钥；**区分「说明性内容」与「真实依赖」**（.md/.env.example 示例、记忆文件历史叙述、`%USERPROFILE%` 引用均判无害）。最终 严重0/高危0/低危0。
-- **记忆脱敏** `publish/sanitize_memory.js`：本机IP/机器路径 → `<本机IP>`/`<业务模板目录>`/`<WorkBuddy安装目录>`（已处理 11 个文件）。
+## 跨电脑迁移 + 交付（2026-12-07）
+- **完整源码交付包**：`node publish/package_delivery.js` → **项目上级目录**的 `供应链管理系统_V1.0_完整源码交付包.zip`。含源码 + **记忆文件全量**（新机 WorkBuddy 打开即读懂项目）+ 8 份交付文档（README/PROJECT_CONTEXT/DEVELOPMENT/DATABASE/API/CHANGELOG/WORKBUDDY_GUIDE/交付清单）+ `samples/样例模板.xlsx`（脱敏合成）+ `site/` 产物 + `repo.bundle`。**排除**：node_modules/tmp/历史发布目录/真实业务模板/`.env` 与 token。
+- **路径配置中心** `config/paths.js`（零依赖，自动加载 `.env`）：模板路径走 `cfg.template(name)` / `cfg.findTemplate(name)`，搜索顺序 = `.env` 的 `TEMPLATE_FILE` → `TEMPLATE_DIR` → `samples/` → `assembly_calculator/sample_files/`。找不到时抛**带操作指引**的错误而非崩溃。
+- **环境依赖扫描** `publish/scan_env_deps.js`：扫盘符/用户目录/内网IP/端口/密钥；**区分「说明性内容」与「真实依赖」**（.md/.env.example 示例、记忆文件历史叙述、`%USERPROFILE%` 引用均判无害）。最终 严重0/高危0/低危0。**记忆脱敏** `publish/sanitize_memory.js`（本机IP/机器路径 → 占位符）。
 - ★ **中文文件名打包坑**：`git archive --format=tar | tar -xf -` 会按本地 CP936 解码 UTF-8 名 → 中文名在磁盘阶段就乱码（`一键发布.bat`→`涓€閿甯_bat`）；`tar -a` 转 zip 会二次降级 → 必须用 `publish/zip_writer.js`（纯 Node，deflate + bit11 UTF-8 标志位）。
   ⚠️ `writeUInt32LE(0o100644 << 16, 38)` 会 `ERR_OUT_OF_RANGE` → 须写 `((0o100644 << 16) >>> 0)`。
 
@@ -123,9 +116,10 @@
   - ★ **Pages 部署模式互斥坑**：用 `source:{branch}` 开启 → `build_type=legacy`，但本项目用 `upload-pages-artifact`+`deploy-pages`（Actions 模式）→ 仓库根目录无 index.html → **线上返回 GitHub 的 404 页（HTTP 200 但内容是 404）**。必须 `build_type='workflow'`；已存在 legacy 时 PATCH 改，不支持则 DELETE+POST+rerun。已写进 `github_auto_publish.js`。
   - ★ 仓库名拿不准时先列用户公开仓库：`GET /users/<user>/repos`（实际是 `my-dev-nest.` 带尾点，猜 `my-dev-nest` 会 404）。
   - ★ 私有仓库无法公开访问 Pages（免费版不支持，Pro 版访问需登录自己账号）。
-  - ⚠️ **GitHub 连接时通时断**：`GIT_CURL_VERBOSE=1 git ls-remote <url>` 判断（TLS 成功+401=认证问题；超时=网络抖动，**先重试**别下"被墙"结论）。
+  - ⚠️ **GitHub 连接时通时断**：`GIT_CURL_VERBOSE=1 git ls-remote <url>` 判断（TLS 成功+401=认证问题；超时=网络抖动，**先重试**别下"被墙"结论）。推送常需重试 2~3 次。
   - ⚠️ **git 的 GUI 弹窗在沙箱不可用**（`/dev/tty: No such device`）→ 必须用 token + extraheader 非交互方式。Device Flow 端点被重置。
 - **局域网临时分享**：`bash publish/serve_lan.sh` → `http://<本机IP>:8899/`，同事同网段可开，需本机常开。
 - **离线单文件版**（零外部依赖、双击即开、可微信传）：`site/分仓组装量计算器-离线版.html`（约 977KB）。
 - ★ **单文件版构建铁律**（`publish/build_gh.js`）：第三方库源码含 HTML 标签字面量时，必须包成 JSON 字符串字面量并把所有 `<` 转成 `\u003c`，运行时 `eval()` 执行。⚠️ 不可写 `JSON.parse(...)`（`JSON.stringify` 的结果已是 JS 字符串字面量，再 parse 报 `Unexpected token '/'`）。
 - **全量校验三项须为 0**：负剩余、超库存（消耗>原始库存）、脏行（覆盖0却有消耗）。
+
