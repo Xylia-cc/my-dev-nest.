@@ -6,6 +6,7 @@
 - 发布：`publish/build_gh.js`（跨平台构建，8 项自检）、`publish/github_auto_publish.js`（建仓库→push→开 Pages）、`.github/workflows/publish.yml`（push main 即自动部署）
 - 线上地址：`https://xylia-cc.github.io/my-dev-nest./`（仓库 `Xylia-cc/my-dev-nest.` 带尾点，分支 main，`build_type=workflow`）
 - 回归：`npm test`（test_engine / test_rule2 / test_rule3 / test_category 全通过才可发布）
+- ★ **页面布局：保持原样式**（2026-12-10 用户裁决）。曾经做过「工作台化」改造（侧栏/KPI卡片/结果Tab/状态栏），**已回退**。当前布局 = `header` + 三个 `.panel`（1 计算规则 / 2 数据导入 / 3 计算结果）+ 四张结果表直接铺开。**改页面时不要引入新布局**，只改文案与内容。原布局基线见 git `a1339d4`。
 - ★ **页面「计算规则」展示区必须与引擎实际行为一致**（2026-12-10 按新口径重写）。已修正三处历史不准确：
   - **主件配比有三种来源**（旧文案只说「取备注换配比」不完整）：① 主件在【子件列】**显式列出** → 取其**自身「配比」列**（备注被忽略）② 未列出 → 按备注「换配比:N」**隐式加入** ③ 未列出且**备注空白** → 取**同组替代件的配比列**
   - 库存池 key = `仓库||子件`（旧文案误写为 (子件,仓库)）
