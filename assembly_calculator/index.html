@@ -3,184 +3,535 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>分仓组装量计算器</title>
+<title>分仓组装量计算器 · 组装量测算工作台</title>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
   :root{
-    --bg:#0e1016; --panel:#161922; --panel2:#1d212c; --bd:#2a2f3e; --bd2:#363c4e;
-    --tx:#e8ebf2; --mut:#a6afc0; --acc:#5b94ff; --acc-soft:rgba(91,148,255,.12);
-    --ok:#3fd6a4; --ok-soft:rgba(63,214,164,.14);
-    --warn:#f5b455; --warn-soft:rgba(245,180,85,.14);
-    --bad:#ff7171; --bad-soft:rgba(255,113,113,.14);
-    --chip:#222734; --radius:12px; --radius-sm:8px;
+    --bg:#0b0d12; --panel:#14171f; --panel2:#1a1e28; --panel3:#20252f;
+    --bd:#252a36; --bd2:#333a4a; --bd3:#414a5e;
+    --tx:#e6e9f0; --tx2:#c3cad8; --mut:#8b94a8; --mut2:#6c7488;
+    --acc:#4d8df6; --acc2:#6ea1ff; --acc-soft:rgba(77,141,246,.13);
+    --ok:#2fcf9e; --ok-soft:rgba(47,207,158,.13);
+    --warn:#f0a83c; --warn-soft:rgba(240,168,60,.13);
+    --bad:#ff6b6b; --bad-soft:rgba(255,107,107,.13);
+    --violet:#a78bfa; --violet-soft:rgba(167,139,250,.13);
+    --chip:#222834; --radius:14px; --radius-sm:9px;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.24);
   }
   *{box-sizing:border-box}
   html,body{height:100%}
-  body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  body{
+    margin:0;background:var(--bg);color:var(--tx);
+    font:14px/1.55 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
   ::selection{background:var(--acc-soft)}
-  /* scrollbar */
   *::-webkit-scrollbar{width:10px;height:10px}
-  *::-webkit-scrollbar-thumb{background:#2c3340;border-radius:8px;border:2px solid var(--bg)}
-  *::-webkit-scrollbar-thumb:hover{background:#39414f}
+  *::-webkit-scrollbar-track{background:transparent}
+  *::-webkit-scrollbar-thumb{background:#2a3040;border-radius:8px;border:2px solid var(--bg)}
+  *::-webkit-scrollbar-thumb:hover{background:#3a4254}
 
-  header{padding:20px 24px;border-bottom:1px solid var(--bd);background:linear-gradient(180deg,#171b26,#0e1016)}
-  header h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.3px}
-  header p{margin:6px 0 0;color:var(--mut);font-size:12px}
+  /* ============ 顶栏 ============ */
+  .topbar{
+    position:sticky;top:0;z-index:40;
+    display:flex;align-items:center;gap:16px;
+    padding:0 22px;height:60px;
+    background:rgba(13,15,21,.86);backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--bd);
+  }
+  .brand{display:flex;align-items:center;gap:11px;flex-shrink:0}
+  .logo{
+    width:34px;height:34px;border-radius:10px;flex-shrink:0;
+    background:linear-gradient(135deg,var(--acc),var(--violet));
+    display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:15px;color:#fff;letter-spacing:-.5px;
+    box-shadow:0 3px 10px rgba(77,141,246,.32);
+  }
+  .brand-txt h1{margin:0;font-size:15px;font-weight:700;letter-spacing:.2px;line-height:1.25}
+  .brand-txt p{margin:1px 0 0;font-size:11.5px;color:var(--mut);line-height:1.25}
+  .topbar-sep{width:1px;height:26px;background:var(--bd);flex-shrink:0}
+  .topbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .status{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:5px 12px;border-radius:999px;font-size:12px;
+    background:var(--panel2);border:1px solid var(--bd);color:var(--mut);
+  }
+  .status .dot{width:6px;height:6px;border-radius:50%;background:var(--mut2)}
+  .status.ready{color:var(--ok);border-color:rgba(47,207,158,.3);background:var(--ok-soft)}
+  .status.ready .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
 
-  .wrap{max-width:1200px;margin:0 auto;padding:20px 24px 64px}
+  /* ============ 布局 ============ */
+  .app{
+    display:grid;grid-template-columns:326px minmax(0,1fr);
+    gap:18px;max-width:1720px;margin:0 auto;padding:18px 22px 40px;
+    align-items:start;
+  }
+  .sidebar{display:flex;flex-direction:column;gap:14px;position:sticky;top:78px}
+  .main{display:flex;flex-direction:column;gap:16px;min-width:0}
 
-  .panel{background:var(--panel);border:1px solid var(--bd);border-radius:var(--radius);padding:18px 20px;margin-bottom:18px}
-  .panel h2{margin:0 0 14px;font-size:16px;font-weight:600;display:flex;align-items:center;gap:10px}
-  .panel h2.mt{margin-top:22px}
+  /* ============ 卡片 ============ */
+  .card{
+    background:var(--panel);border:1px solid var(--bd);border-radius:var(--radius);
+    box-shadow:var(--shadow);overflow:hidden;
+  }
+  .card-hd{
+    display:flex;align-items:center;gap:9px;
+    padding:13px 16px;border-bottom:1px solid var(--bd);background:var(--panel2);
+  }
+  .card-hd h2{margin:0;font-size:13.5px;font-weight:700;letter-spacing:.2px}
+  .card-hd .sub{margin-left:auto;font-size:11.5px;color:var(--mut);font-weight:500}
+  .card-bd{padding:16px}
+  .card-bd.tight{padding:12px}
 
-  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-  .mt{margin-top:14px}
+  .ico{
+    width:22px;height:22px;border-radius:7px;flex-shrink:0;
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:700;background:var(--acc-soft);color:var(--acc);
+  }
+  .ico.v{background:var(--violet-soft);color:var(--violet)}
+  .ico.g{background:var(--ok-soft);color:var(--ok)}
+  .ico.w{background:var(--warn-soft);color:var(--warn)}
 
-  /* step badge */
-  .step{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 8px;background:var(--acc-soft);color:var(--acc);border:1px solid rgba(91,148,255,.32);border-radius:8px;font-size:14px;font-weight:700;line-height:1}
+  /* ============ 规则 ============ */
+  .rules{display:flex;flex-direction:column;gap:9px}
+  .rule{
+    display:flex;gap:11px;padding:11px 13px;
+    background:var(--panel2);border:1px solid var(--bd);border-radius:var(--radius-sm);
+    transition:border-color .15s ease,background .15s ease;
+  }
+  .rule:hover{border-color:var(--bd3);background:var(--panel3)}
+  .rule-n{
+    flex-shrink:0;width:22px;height:22px;border-radius:7px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:800;
+    background:var(--acc-soft);color:var(--acc);
+  }
+  .rule:nth-child(2) .rule-n{background:var(--violet-soft);color:var(--violet)}
+  .rule:nth-child(3) .rule-n{background:var(--ok-soft);color:var(--ok)}
+  .rule:nth-child(4) .rule-n{background:var(--warn-soft);color:var(--warn)}
+  .rule:nth-child(5) .rule-n{background:var(--acc-soft);color:var(--acc)}
+  .rule:nth-child(6) .rule-n{background:var(--panel3);color:var(--tx2)}
+  .rule-b{min-width:0;flex:1}
+  .rule-b b{display:block;font-size:12.5px;margin-bottom:3px;color:var(--tx)}
+  .rule-b p{margin:0;font-size:11.5px;line-height:1.65;color:var(--mut)}
+  .rule-b code{
+    background:var(--chip);padding:1px 5px;border-radius:4px;
+    color:var(--acc2);font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace;
+  }
+  .rule-chg{
+    margin-top:10px;padding:9px 12px;border-radius:var(--radius-sm);
+    background:var(--ok-soft);border:1px solid rgba(47,207,158,.26);
+    font-size:11.5px;line-height:1.6;color:#a8e6d2;
+  }
+  .rule-chg b{color:var(--ok)}
 
-  /* buttons */
-  button{background:var(--acc);color:#fff;border:0;border-radius:var(--radius-sm);padding:10px 16px;font-size:14px;cursor:pointer;font-weight:600;transition:background .15s ease,transform .05s ease}
-  button:hover{background:#6ea1ff}
+  /* ============ 导入区 ============ */
+  .src-tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--panel2);padding:4px;border-radius:10px}
+  .src-tab{
+    flex:1;text-align:center;padding:8px 10px;border-radius:7px;cursor:pointer;
+    font-size:12.5px;font-weight:600;color:var(--mut);border:1px solid transparent;
+    transition:all .15s ease;user-select:none;
+  }
+  .src-tab:hover{color:var(--tx2)}
+  .src-tab.on{background:var(--panel3);color:var(--tx);border-color:var(--bd2)}
+  .src-pane{display:none}
+  .src-pane.on{display:block}
+
+  .drop{
+    border:1.5px dashed var(--bd2);border-radius:var(--radius-sm);
+    padding:22px 18px;text-align:center;background:var(--panel2);
+    transition:border-color .15s ease,background .15s ease;cursor:pointer;
+  }
+  .drop:hover{border-color:var(--acc);background:var(--acc-soft)}
+  .drop-t{font-size:13.5px;font-weight:600;margin-bottom:5px}
+  .drop-s{font-size:11.5px;color:var(--mut);line-height:1.6}
+
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .row.between{justify-content:space-between}
+  .mt{margin-top:12px}
+
+  /* ============ 按钮 ============ */
+  button{
+    background:var(--acc);color:#fff;border:0;border-radius:var(--radius-sm);
+    padding:9px 16px;font-size:13px;cursor:pointer;font-weight:600;
+    transition:background .15s ease,transform .05s ease,box-shadow .15s ease;
+    box-shadow:0 2px 8px rgba(77,141,246,.24);font-family:inherit;
+  }
+  button:hover{background:var(--acc2)}
   button:active{transform:translateY(1px)}
-  button.ghost{background:var(--chip);color:var(--tx);border:1px solid var(--bd)}
-  button.ghost:hover{border-color:var(--bd2);background:#272d3b}
-  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:var(--chip);color:var(--tx2);border:1px solid var(--bd);box-shadow:none}
+  button.ghost:hover{border-color:var(--bd3);background:var(--panel3);color:var(--tx)}
+  button.sm{padding:6px 12px;font-size:12px}
+  button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
   button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
   input[type=file]{display:none}
-  .filelabel{display:inline-flex;align-items:center;background:var(--chip);border:1px solid var(--bd);border-radius:var(--radius-sm);padding:9px 14px;cursor:pointer;color:var(--tx);font-size:14px;transition:border-color .15s ease,background .15s ease;text-decoration:none}
-  .filelabel:hover{border-color:var(--acc);background:#272d3b}
+  .filelabel{
+    display:inline-flex;align-items:center;gap:6px;
+    background:var(--chip);border:1px solid var(--bd);border-radius:var(--radius-sm);
+    padding:8px 13px;cursor:pointer;color:var(--tx2);font-size:12.5px;font-weight:500;
+    transition:border-color .15s ease,background .15s ease;
+  }
+  .filelabel:hover{border-color:var(--acc);background:var(--panel3);color:var(--tx)}
   .filelabel:focus-within{outline:2px solid var(--acc);outline-offset:2px}
-  .fn{color:var(--mut);font-size:12px;margin-left:4px}
+  .fn{color:var(--mut);font-size:12px}
+  .fn.on{color:var(--ok)}
 
-  details{margin-top:8px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--panel2)}
-  summary{cursor:pointer;color:var(--acc);font-size:14px;padding:10px 14px;list-style:none}
-  summary::-webkit-details-marker{display:none}
-  summary::before{content:"+";display:inline-block;width:16px;font-weight:700;color:var(--mut)}
-  details[open] summary::before{content:"\2212"}
-  details > div{padding:0 14px 14px}
+  /* ============ KPI ============ */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px}
+  .kpi{
+    background:var(--panel);border:1px solid var(--bd);border-radius:var(--radius);
+    padding:15px 16px;position:relative;overflow:hidden;box-shadow:var(--shadow);
+  }
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--acc)}
+  .kpi.k2::before{background:var(--ok)}
+  .kpi.k3::before{background:var(--violet)}
+  .kpi.k4::before{background:var(--warn)}
+  .kpi-l{font-size:11.5px;color:var(--mut);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+  .kpi-v{font-size:26px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+  .kpi.k1 .kpi-v{color:var(--acc)}
+  .kpi.k2 .kpi-v{color:var(--ok)}
+  .kpi.k3 .kpi-v{color:var(--violet)}
+  .kpi.k4 .kpi-v{color:var(--warn)}
+  .kpi-x{font-size:11px;color:var(--mut2);margin-top:5px}
+  .kpi-bar{height:3px;border-radius:2px;background:var(--panel3);margin-top:9px;overflow:hidden}
+  .kpi-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--ok));border-radius:2px}
 
-  .rules-compact{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
-  .rules-compact span{background:var(--panel2);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font-size:12px;line-height:1.5;color:var(--mut);max-width:380px}
-  .rules-compact b{color:var(--acc);font-weight:600;margin-right:4px}
+  /* ============ 结果 Tabs ============ */
+  .rtabs{display:flex;gap:3px;padding:0 6px;background:var(--panel2);border-bottom:1px solid var(--bd);overflow-x:auto}
+  .rtab{
+    padding:11px 15px;font-size:12.5px;font-weight:600;color:var(--mut);
+    cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;
+    transition:color .15s ease,border-color .15s ease;user-select:none;
+    display:inline-flex;align-items:center;gap:7px;
+  }
+  .rtab:hover{color:var(--tx2)}
+  .rtab.on{color:var(--acc);border-bottom-color:var(--acc)}
+  .rtab .n{
+    font-size:10.5px;padding:1px 7px;border-radius:999px;
+    background:var(--panel3);color:var(--mut);font-weight:600;
+  }
+  .rtab.on .n{background:var(--acc-soft);color:var(--acc)}
+  .rpane{display:none}
+  .rpane.on{display:block}
 
-  table{border-collapse:collapse;width:100%;margin-top:12px;font-size:12px}
-  th,td{border:1px solid var(--bd);padding:8px 12px;text-align:left}
-  th{background:var(--panel2);position:sticky;top:0;font-weight:600;color:var(--tx);white-space:nowrap}
-  tbody tr:hover{background:rgba(255,255,255,.035)}
+  /* ============ 表格 ============ */
+  .tbl-wrap{overflow:auto;max-height:calc(100vh - 330px);min-height:220px}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px}
+  th,td{padding:9px 13px;text-align:left;border-bottom:1px solid var(--bd);white-space:nowrap}
+  th{
+    background:var(--panel2);position:sticky;top:0;z-index:2;font-weight:650;
+    color:var(--tx2);border-bottom:1px solid var(--bd2);
+  }
+  th:first-child{border-top-left-radius:0}
+  tbody tr:hover{background:rgba(255,255,255,.032)}
+  tbody tr:last-child td{border-bottom:0}
   td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+  td.r b{font-weight:700}
   .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .mut{color:var(--mut)}
 
-  .pill{display:inline-block;background:var(--chip);border:1px solid var(--bd);border-radius:999px;padding:2px 10px;font-size:12px;margin:1px 2px}
-  .pill.ok{color:var(--ok);border-color:rgba(63,214,164,.35)}
-  .pill.acc{color:var(--acc);border-color:rgba(91,148,255,.35)}
+  .pill{
+    display:inline-block;background:var(--chip);border:1px solid var(--bd);
+    border-radius:999px;padding:1.5px 9px;font-size:11px;margin:1px 2px;font-weight:500;
+  }
+  .pill.ok{color:var(--ok);border-color:rgba(47,207,158,.32);background:var(--ok-soft)}
+  .pill.acc{color:var(--acc);border-color:rgba(77,141,246,.32);background:var(--acc-soft)}
+  .pill.vio{color:var(--violet);border-color:rgba(167,139,250,.32);background:var(--violet-soft)}
 
-  .scroll{overflow:auto;max-height:520px;border:1px solid var(--bd);border-radius:10px}
-  .scroll table{margin-top:0}
-  .scroll th{position:sticky;top:0;z-index:1}
+  .tag{
+    display:inline-block;padding:2px 9px;border-radius:6px;
+    font-size:11px;font-weight:600;margin-right:6px;vertical-align:middle;
+  }
+  .tag-ok{background:var(--ok-soft);color:var(--ok);border:1px solid rgba(47,207,158,.3)}
+  .tag-warn{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(240,168,60,.3)}
+  .tag-acc{background:var(--acc-soft);color:var(--acc);border:1px solid rgba(77,141,246,.3)}
 
-  .totbar{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
-  .totbar .b{background:var(--panel2);border:1px solid var(--bd);border-left:3px solid var(--acc);border-radius:10px;padding:10px 18px;min-width:120px}
-  .totbar .b .bl{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
-  .totbar .b b{font-size:20px;color:var(--acc);font-weight:700}
+  code{
+    background:var(--chip);padding:1px 6px;border-radius:5px;color:var(--acc2);
+    font-size:11.5px;font-family:ui-monospace,Menlo,Consolas,monospace;
+  }
 
-  .note{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.65}
-  .note-reco{margin:0 0 14px;padding:10px 14px;background:var(--acc-soft);border:1px solid rgba(91,148,255,.3);border-radius:10px;color:#cdd9f5}
-  .note code{background:var(--chip)}
+  /* ============ 说明 / 折叠 ============ */
+  .note{font-size:11.5px;color:var(--mut);line-height:1.75}
+  .note b{color:var(--tx2)}
+  .note-reco{
+    padding:10px 13px;background:var(--acc-soft);border:1px solid rgba(77,141,246,.28);
+    border-radius:var(--radius-sm);color:#c3d6f7;font-size:12px;line-height:1.7;
+  }
+  .note-reco b{color:#e3ecfb}
+  details{border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--panel2);overflow:hidden}
+  summary{
+    cursor:pointer;color:var(--acc);font-size:12.5px;font-weight:600;
+    padding:10px 13px;list-style:none;user-select:none;
+    display:flex;align-items:center;gap:8px;
+  }
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸";font-size:11px;color:var(--mut);transition:transform .15s ease}
+  details[open] summary::before{transform:rotate(90deg)}
+  details > div{padding:0 13px 13px;font-size:11.5px;color:var(--mut);line-height:1.8}
+  details > div b{color:var(--tx2)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:11.5px}
+  .kv dt{color:var(--tx2);font-weight:600;white-space:nowrap}
+  .kv dd{margin:0;color:var(--mut)}
 
-  .tag{display:inline-block;padding:2px 9px;border-radius:6px;font-size:12px;font-weight:600;margin-right:6px;vertical-align:middle}
-  .tag-ok{background:var(--ok-soft);color:var(--ok);border:1px solid rgba(63,214,164,.32)}
-  .tag-warn{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(245,180,85,.32)}
-  .tag-acc{background:var(--acc-soft);color:var(--acc);border:1px solid rgba(91,148,255,.32)}
+  .foot{
+    text-align:center;padding:22px 0 8px;font-size:11.5px;color:var(--mut2);
+    border-top:1px solid var(--bd);margin-top:6px;
+  }
+  .foot a{color:var(--mut);text-decoration:none;border-bottom:1px dotted var(--bd2)}
+  .foot a:hover{color:var(--acc)}
 
-  code{background:var(--chip);padding:1px 6px;border-radius:5px;color:var(--acc);font-size:12px}
+  /* ============ 响应式 ============ */
+  @media (max-width:1180px){
+    .app{grid-template-columns:1fr}
+    .sidebar{position:static}
+    .tbl-wrap{max-height:60vh}
+  }
+  @media (max-width:640px){
+    .app{padding:14px 12px 30px}
+    .topbar{padding:0 14px;height:54px}
+    .brand-txt p{display:none}
+    .status{display:none}
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>分仓组装量计算器</h1>
-  <p>按需求与库存计算各父件可组装量 · 支持可替换子件(子件取C列配比 / 替换组主件取备注换配比)与共享子件互斥消耗</p>
-</header>
 
-<div class="wrap">
-
-  <div class="panel">
-    <h2><span class="step">1</span> 计算规则</h2>
-    <div class="rules-compact">
-      <span><b>① 优先级</b>同仓共享子件按「子件销量=父件日均×配比」降序分配</span>
-      <span><b>② 可替换</b>同(父件,替换组)子件互为替代；子件列配比取C列、替换组主件取备注换配比，先扣替代件再扣主件</span>
-      <span><b>③ 共享</b>按(子件,仓库)库存池递减分配至耗尽，不齐套则释放给下一父件</span>
-      <span><b>④ 齐套</b>所有子件×配比都满足才算1套，按需求封顶</span>
-      <span><b>⑤ 关系类别</b>同父件可拆「供应商子件/单一子件」两组（供应商组先消耗、单一组后消耗，库存隔离互不抢占）；两组的(父件,仓库)均按需求封顶</span>
+<div class="topbar">
+  <div class="brand">
+    <div class="logo">仓</div>
+    <div class="brand-txt">
+      <h1>分仓组装量计算器</h1>
+      <p>组装量测算工作台 · 导入即算，数据不出本机</p>
     </div>
   </div>
-
-  <div class="panel">
-    <h2><span class="step">2</span> 数据导入（一张 Excel 即可）</h2>
-    <div class="note note-reco"><span class="tag tag-acc">推荐</span>把 <b>BOM关系</b> / <b>需求</b> / <b>库存</b> 三张表放进<b>同一个 Excel 文件</b>的三个工作表（sheet 名含「BOM关系」「需求」「库存」关键字即可），一次上传直接算。</div>
-    <div class="row">
-      <label class="filelabel">选择 Excel(.xlsx) 含三表
-        <input type="file" id="excelFile" accept=".xlsx,.xls" />
-      </label>
-      <span class="fn" id="excelName">未选择</span>
-      <button class="ghost" id="btnTpl">下载 Excel 模板</button>
-      <button id="btnCalc">解析并计算</button>
-    </div>
-    <details class="mt">
-      <summary>或分别上传 3 个 CSV（备选）</summary>
-      <div class="row mt">
-        <label class="filelabel">BOM关系.csv<input type="file" id="csvBom" accept=".csv" /></label>
-        <label class="filelabel">需求.csv<input type="file" id="csvDemand" accept=".csv" /></label>
-        <label class="filelabel">库存.csv<input type="file" id="csvInv" accept=".csv" /></label>
-      </div>
-    </details>
-    <div class="note">表头支持中英文别名，缺省仓库名为「默认仓」。<b>BOM关系表无需仓库列</b>（父件级展开，各仓共用）；需求/库存在各自列填仓库。Excel 三个工作表名称只需含 <code>BOM关系</code> / <code>需求</code> / <code>库存</code> 关键字即可自动匹配。</div>
-    <details class="mt">
-      <summary>查看字段说明</summary>
-      <div class="note">
-        <b>BOM关系（不区分仓库，父件级展开）</b>：父件, 子件, [配比], [替换组], [备注], [关系类别]<br>
-        &nbsp;&nbsp;· 同一父件在各仓库共用这一套展开；<b>不要</b>填仓库列<br>
-        &nbsp;&nbsp;· 配比 = 每 1 套父件需该子件数量（默认1）<br>
-        &nbsp;&nbsp;· 替换组 = 同组子件互为替代；<b>配比对应</b>：【子件列】那个料配比取【配比列(C列)】；【替换组列】那个料(主件)配比取【备注「换配比:N」】（主件未显式列出时按此隐式加入）。<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;例：子件=1764992(C列配比2)、替换组=1822303、备注=换配比:1 → 替代件1764992配比=2，主件1822303配比=1，先扣替代件再扣主件<br>
-        &nbsp;&nbsp;· 关系类别(可空)：同父件行可填「供应商子件」/「单一子件」，用于把该父件拆成<b>不同组装组</b>（供应商组先消耗库存、单一组后消耗，两组库存隔离互不抢占）；两组均按(父件,仓库)需求封顶。空白=单一子件<br>
-        <b>需求（按仓库）</b>：父件, 仓库, 需求, [销量], [关系类别]（销量用于优先级，缺省0）<br>
-        &nbsp;&nbsp;· 关系类别(可空)：供应商子件/单一子件用于<b>分组隔离</b>（供应商组先消耗、单一组后消耗）；两者均按需求封顶。空白=单一子件<br>
-        <b>库存（按仓库）</b>：子件, 仓库, 库存<br>
-        &nbsp;&nbsp;· 每个仓库的父件需求<b>只能使用本仓库</b>的子件库存
-      </div>
-    </details>
+  <div class="topbar-sep"></div>
+  <div class="topbar-actions">
+    <span class="status" id="statusBar"><span class="dot"></span>待导入数据</span>
+    <button class="ghost sm" id="btnTpl">下载 Excel 模板</button>
+    <button class="ghost sm" id="btnCsv" style="display:none">导出 CSV</button>
+    <button class="ghost sm" id="btnXlsx" style="display:none">导出 XLSX</button>
+    <button id="btnCalc">解析并计算</button>
   </div>
+</div>
 
-  <div class="panel" id="resultPanel" style="display:none">
-    <div class="row" style="justify-content:space-between;margin-bottom:14px">
-      <h2 style="margin:0"><span class="step">3</span> 计算结果</h2>
-      <div class="row" style="gap:8px">
-        <button class="ghost" id="btnCsv">导出 CSV</button>
-        <button class="ghost" id="btnXlsx">导出 XLSX</button>
+<div class="app">
+
+  <!-- ==================== 侧边栏 ==================== -->
+  <aside class="sidebar">
+
+    <div class="card">
+      <div class="card-hd">
+        <span class="ico">规</span>
+        <h2>计算规则</h2>
+        <span class="sub">引擎权威口径</span>
+      </div>
+      <div class="card-bd">
+        <div class="rules">
+          <div class="rule">
+            <div class="rule-n">1</div>
+            <div class="rule-b">
+              <b>优先级 · 销量大的先拿</b>
+              <p>同一仓库内，多个父件抢同一个共享子件时，按 <b>子件销量 = 父件日均 × 该子件配比</b> 降序分配，先到先得、用完即止。<b>供应商子件组与单一子件组在同一个池子里公平竞争</b>，不因类别抢跑。</p>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-n">2</div>
+            <div class="rule-b">
+              <b>可替换子件 · 替代料</b>
+              <p>同一（父件, 替换组）下的子件互为替代，可互相顶替。<b>替代件配比取「配比」列</b>；<b>主件配比</b>：若主件在「子件」列显式列出则取其自身「配比」列，未列出时按备注「换配比:N」隐式加入（备注为空则取同组替代件的配比）。<b>容量 = 各子件「库存 ÷ 自身配比」分别向下取整后相加</b>（碎片不凑套）；<b>消耗时先扣替代件，用尽再扣主件</b>。</p>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-n">3</div>
+            <div class="rule-b">
+              <b>共享子件 · 不齐套就释放</b>
+              <p>库存池按「仓库 + 子件」隔离（各仓库互不占用）。某父件<b>连 1 套都凑不齐时，会把已占用的库存释放出来</b>，让同仓真正能组出套的父件使用。</p>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-n">4</div>
+            <div class="rule-b">
+              <b>齐套才成套 · 按需求封顶</b>
+              <p>父件下所有子件 × 配比都满足，才算 1 套；在齐套前提下尽量多组，并以「需求」为上限封顶。不足一套的<b>碎片不使用、不消耗、不展示</b>，消耗量恒等于「覆盖套数 × 配比」。</p>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-n">5</div>
+            <div class="rule-b">
+              <b>关系类别 · 两组独立核算</b>
+              <p>同一父件可拆成「供应商子件 / 单一子件」两组，各自独立 slot、独立齐套、独立输出结果行。<b>各组按需求表中对应自己关系类别的需求行独立封顶</b>（互不扣减）。</p>
+            </div>
+          </div>
+          <div class="rule">
+            <div class="rule-n">6</div>
+            <div class="rule-b">
+              <b>关系 1 / 2 / 3 · 三批次切分</b>
+              <p>每个批次都是一套完整 BOM 展开，保证同一关系标签下不混用替代件与主件。<b>关系1</b> 纯用替代件；<b>关系3</b> 跨替换组混用；<b>关系2</b> 每组先用本组替代件，不够才用主件补足。</p>
+            </div>
+          </div>
+        </div>
+        <div class="rule-chg">
+          <b>口径变更</b>：早期「供应商子件组优先取料、单一组扣减其已组量」的旧实现已移除。<br>
+          现改为：<b>共享料按销量跨组统一排序</b>，<b>两组各按自身对应需求独立封顶</b>。
+        </div>
       </div>
     </div>
-    <div class="totbar" id="totbar"></div>
-    <h2 class="mt">最终组装分配结果</h2>
-    <div class="scroll">
-      <table id="resultTable"></table>
-    </div>
-    <h2 class="mt">父件实际消耗明细（实际组成套消耗的子件）</h2>
-    <div class="scroll">
-      <table id="consDetailTable"></table>
-    </div>
-    <h2 class="mt">库存消耗汇总（按仓库+子件）</h2>
-    <div class="scroll">
-      <table id="consTable"></table>
-    </div>
-    <h2 class="mt">各父件 slot 容量（透明核对）</h2>
-    <div class="scroll">
-      <table id="slotTable"></table>
-    </div>
-    <div class="note mt" id="warnBox"></div>
-  </div>
 
+    <div class="card">
+      <div class="card-hd">
+        <span class="ico v">表</span>
+        <h2>数据表结构</h2>
+      </div>
+      <div class="card-bd tight">
+        <details open>
+          <summary>BOM 关系表（父件级，不含仓库列）</summary>
+          <div>
+            <dl class="kv">
+              <dt>父件</dt><dd>成品编码</dd>
+              <dt>配比</dt><dd>每 1 套父件需该子件数量（默认 1）</dd>
+              <dt>子件</dt><dd>组件编码</dd>
+              <dt>替换组</dt><dd>同组子件互为替代；<b>该列的值即主件编码</b></dd>
+              <dt>备注</dt><dd><code>换配比:N</code> → 主件配比 = N（主件未在「子件」列列出时生效）</dd>
+              <dt>关系类别</dt><dd>供应商子件 / 单一子件（空白 = 单一）</dd>
+            </dl>
+            <div class="mt" style="padding:8px 10px;background:var(--chip);border-radius:7px">
+              例：<code>子件=1764992</code>（配比列 = 2）、<code>替换组=1822303</code>、<code>备注=换配比:1</code><br>
+              → 替代件 1764992 配比 <b>2</b>（取配比列），主件 1822303 配比 <b>1</b>（取备注），先扣替代件再扣主件
+            </div>
+            <p class="mt" style="color:var(--mut2)">注：表格<b>列序可任意</b>，引擎按<b>表头名</b>识别列，不依赖 A/B/C 列位置。</p>
+          </div>
+        </details>
+        <details class="mt">
+          <summary>需求表（按仓库）</summary>
+          <div>
+            <dl class="kv">
+              <dt>父件</dt><dd>成品编码</dd>
+              <dt>仓库</dt><dd>仓库标识</dd>
+              <dt>需求</dt><dd>目标套数，组装量的封顶上限</dd>
+              <dt>销量</dt><dd>父件日均销量，共享料优先级依据</dd>
+              <dt>关系类别</dt><dd>供应商子件 / 单一子件（空白 = 单一）</dd>
+            </dl>
+          </div>
+        </details>
+        <details class="mt">
+          <summary>库存表（按仓库）</summary>
+          <div>
+            <dl class="kv">
+              <dt>子件</dt><dd>组件编码</dd>
+              <dt>仓库</dt><dd>仓库标识</dd>
+              <dt>库存</dt><dd>可用库存量（同仓同子件多行累加）</dd>
+            </dl>
+            <p class="mt">每个仓库的父件需求<b>只能使用本仓库</b>的子件库存。</p>
+          </div>
+        </details>
+        <details class="mt">
+          <summary>表头别名与自动适配</summary>
+          <div>
+            表头支持中英文别名（如 <code>parent/child/ratio</code>）；缺省仓库名为「默认仓」。<br>
+            Excel 三个工作表名称只需含 <code>BOM关系</code> / <code>需求</code> / <code>库存</code> 关键字即可自动匹配。<br>
+            <b>BOM 表列序</b>支持「父件|子件|配比」与「父件|配比|子件」两种，引擎自动识别并提示。
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <span class="ico g">导</span>
+        <h2>导出与核对</h2>
+      </div>
+      <div class="card-bd tight">
+        <div class="note">
+          计算结果可导出 <b>CSV</b> / <b>XLSX</b>，含四张表：组装结果、父件消耗明细、库存消耗、各父件 slot 容量。<br><br>
+          <b>「剩余库存」口径</b>：该（仓库 + SKU）被<b>所有父件</b>消耗后的全局剩余；未被消耗时显示初始库存。对账请以<b>库存表原始值</b>为基准。
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ==================== 主区域 ==================== -->
+  <main class="main">
+
+    <!-- 数据导入 -->
+    <div class="card">
+      <div class="card-hd">
+        <span class="ico">1</span>
+        <h2>数据导入</h2>
+        <span class="sub">一张 Excel 即可</span>
+      </div>
+      <div class="card-bd">
+        <div class="note note-reco">
+          <span class="tag tag-acc">推荐</span>把 <b>BOM关系</b> / <b>需求</b> / <b>库存</b> 三张表放进<b>同一个 Excel 文件</b>的三个工作表（sheet 名含关键字即可），一次上传直接算。
+        </div>
+
+        <div class="src-tabs mt">
+          <div class="src-tab on" data-src="excel">Excel 文件（三表合一）</div>
+          <div class="src-tab" data-src="csv">3 个 CSV（备选）</div>
+        </div>
+
+        <div class="src-pane on" id="paneExcel">
+          <div class="drop" id="dropExcel">
+            <div class="drop-t">点击选择 或 拖拽 .xlsx 文件到此处</div>
+            <div class="drop-s">需包含 BOM关系 / 需求 / 库存 三个工作表 · 数据全部在浏览器内处理，不上传服务器</div>
+            <input type="file" id="excelFile" accept=".xlsx,.xls" />
+          </div>
+          <div class="row mt">
+            <span class="fn" id="excelName">未选择文件</span>
+          </div>
+        </div>
+
+        <div class="src-pane" id="paneCsv">
+          <div class="row">
+            <label class="filelabel">BOM关系.csv<input type="file" id="csvBom" accept=".csv" /></label>
+            <label class="filelabel">需求.csv<input type="file" id="csvDemand" accept=".csv" /></label>
+            <label class="filelabel">库存.csv<input type="file" id="csvInv" accept=".csv" /></label>
+          </div>
+          <div class="note mt">表头支持中英文别名，缺省仓库名为「默认仓」。<b>BOM关系表无需仓库列</b>（父件级展开，各仓共用）。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 结果区 -->
+    <div id="resultPanel" style="display:none">
+
+      <div class="kpis" id="kpis"></div>
+
+      <div class="card">
+        <div class="card-hd" style="padding:0 16px;background:transparent;border-bottom:0;height:0;overflow:visible"></div>
+        <div class="rtabs">
+          <div class="rtab on" data-tab="tResult">最终组装分配结果 <span class="n" id="nResult">0</span></div>
+          <div class="rtab" data-tab="tDetail">父件消耗明细 <span class="n" id="nDetail">0</span></div>
+          <div class="rtab" data-tab="tCons">库存消耗汇总 <span class="n" id="nCons">0</span></div>
+          <div class="rtab" data-tab="tSlot">各父件 slot 容量 <span class="n" id="nSlot">0</span></div>
+        </div>
+
+        <div class="rpane on" id="tResult">
+          <div class="tbl-wrap"><table id="resultTable"></table></div>
+        </div>
+        <div class="rpane" id="tDetail">
+          <div class="tbl-wrap"><table id="consDetailTable"></table></div>
+        </div>
+        <div class="rpane" id="tCons">
+          <div class="tbl-wrap"><table id="consTable"></table></div>
+        </div>
+        <div class="rpane" id="tSlot">
+          <div class="tbl-wrap"><table id="slotTable"></table></div>
+        </div>
+
+        <div class="card-bd tight" style="border-top:1px solid var(--bd)">
+          <div class="note" id="warnBox"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="foot">
+      分仓组装量计算器 · 纯前端引擎，<a href="https://xylia-cc.github.io/my-dev-nest./" target="_blank" rel="noopener">线上版</a> 与本页面功能一致
+    </div>
+
+  </main>
 </div>
 
 <script src="engine.js"></script>
@@ -198,29 +549,35 @@
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['父件','子件','配比','替换组','备注','关系类别'],
       ['例P1','例C1',1,'','',''],
-      ['例P1','例C2b',1,'例C2','换配比:2','']
+      ['例P1','例C2b',1,'例C2','换配比:2',''],
+      ['例P1','例C3',1,'','','供应商子件']
     ]), 'BOM关系');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['父件','仓库','需求','销量','关系类别'],
-      ['例P1','仓A',100,1000,'']
+      ['例P1','仓A',100,1000,''],
+      ['例P1','仓A',100,1000,'供应商子件']
     ]), '需求');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['子件','仓库','库存'],
       ['例C1','仓A',200],
       ['例C2b','仓A',50],
-      ['例C2','仓A',100]
+      ['例C2','仓A',100],
+      ['例C3','仓A',150]
     ]), '库存');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['字段说明', ''],
       ['', ''],
-      ['BOM关系', '父件, 子件, 配比, 替换组, 备注, [关系类别]'],
+      ['BOM关系', '父件, 配比, 子件, 替换组, 备注, [关系类别]'],
       ['', '配比 = 每1套父件需该子件数量（默认1）'],
-      ['', '替换组 = 同组子件互为替代。【配比对应】子件列那个料配比取C列；替换组列那个料(主件)配比取备注「换配比:N」'],
-      ['', '例：子件=1764992(C列配比2)、替换组=1822303、备注=换配比:1 → 替代件1764992配比2、主件1822303配比1，先扣替代件再扣主件'],
-      ['', '关系类别(可空) = 同父件行填「供应商子件」/「单一子件」用于拆成不同组装组（供应商组先消耗、单一组后消耗，库存隔离）；两组均按(父件,仓库)需求封顶。空白=单一子件'],
-      ['需求', '父件, 仓库, 需求, 销量, [关系类别]（销量用于优先级，缺省0）'],
-      ['', '关系类别(可空) = 供应商子件/单一子件用于分组隔离；两者均按需求封顶。空白=单一子件'],
-      ['库存', '子件, 仓库, 库存'],
+      ['', '替换组 = 同组子件互为替代。【配比对应】替代件配比取「配比」列；主件若在「子件」列显式列出则取其自身「配比」列，未列出时按备注「换配比:N」隐式加入（备注为空则取同组替代件的配比）'],
+      ['', '例：子件=1764992(配比列=2)、替换组=1822303、备注=换配比:1 → 替代件1764992配比2、主件1822303配比1，先扣替代件再扣主件'],
+      ['', '容量 = 各子件「库存÷自身配比」分别向下取整后相加（碎片不凑套）'],
+      ['', '关系类别(可空) = 供应商子件 / 单一子件，用于把同一父件拆成不同组装组；两组各按需求表中对应自己类别的需求行独立封顶。空白=单一子件'],
+      ['', 'BOM关系表不含仓库列（父件级展开，各仓共用）'],
+      ['', '列序可任意，引擎按表头名识别列，不依赖 A/B/C 列位置'],
+      ['需求', '父件, 仓库, 需求, 销量, [关系类别]（销量用于共享料优先级，缺省0）'],
+      ['', '关系类别(可空) = 供应商子件 / 单一子件；两组各按自身对应类别的需求行独立封顶。空白=单一子件'],
+      ['库存', '子件, 仓库, 库存（同仓同子件多行会累加）'],
       ['', ''],
       ['用法', '三张表放进同一个 Excel 的三个工作表即可，sheet 名含 BOM关系 / 需求 / 库存 关键字。']
     ]), '说明');
@@ -272,9 +629,35 @@
     });
   }
 
+  // ---------- 数据源切换（Excel / CSV） ----------
+  Array.prototype.forEach.call(document.querySelectorAll('.src-tab'), function(tab){
+    tab.addEventListener('click', function(){
+      Array.prototype.forEach.call(document.querySelectorAll('.src-tab'), function(t){ t.classList.remove('on'); });
+      tab.classList.add('on');
+      var k = tab.getAttribute('data-src');
+      $('paneExcel').classList.toggle('on', k === 'excel');
+      $('paneCsv').classList.toggle('on', k === 'csv');
+    });
+  });
+
+  // ---------- 结果 Tab 切换 ----------
+  Array.prototype.forEach.call(document.querySelectorAll('.rtab'), function(tab){
+    tab.addEventListener('click', function(){
+      Array.prototype.forEach.call(document.querySelectorAll('.rtab'), function(t){ t.classList.remove('on'); });
+      tab.classList.add('on');
+      var id = tab.getAttribute('data-tab');
+      ['tResult','tDetail','tCons','tSlot'].forEach(function(x){
+        $(x).classList.toggle('on', x === id);
+      });
+    });
+  });
+
   $('excelFile').addEventListener('change', function(e){
     var f = e.target.files[0];
-    $('excelName').textContent = f ? f.name : '未选择';
+    var el = $('excelName');
+    el.textContent = f ? f.name : '未选择文件';
+    el.classList.toggle('on', !!f);
+    setStatus(f ? '已选择 ' + f.name : '待导入数据', !!f);
   });
 
   $('btnTpl').addEventListener('click', downloadTemplate);
@@ -299,22 +682,54 @@
     }
   });
 
+  function setStatus(text, ready){
+    var s = $('statusBar');
+    s.innerHTML = '<span class="dot"></span>' + text;
+    s.classList.toggle('ready', !!ready);
+  }
+
   function runCompute(bom, demand, inv){
     var res = AssemblyEngine.compute(bom, demand, inv, {capByDemand:true});
     LAST = res;
     render(res);
     $('resultPanel').style.display = '';
+    $('btnCsv').style.display = '';
+    $('btnXlsx').style.display = '';
+    setStatus('计算完成 · ' + res.totals.assembled + ' 套', true);
+    $('resultPanel').scrollIntoView({behavior:'smooth', block:'start'});
   }
 
   function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
 
   function render(res){
-    // totals
+    // ---------- KPI ----------
     var rate = res.totals.demand>0 ? (res.totals.assembled/res.totals.demand*100) : 0;
-    $('totbar').innerHTML =
-      '<div class="b"><span class="bl">总需求</span><b>'+res.totals.demand+'</b></div>'+
-      '<div class="b"><span class="bl">总组装</span><b>'+res.totals.assembled+'</b></div>'+
-      '<div class="b"><span class="bl">齐套率</span><b>'+rate.toFixed(1)+'%</b></div>';
+    var gapRows = 0, fullRows = 0, zeroRows = 0, whSet = {};
+    res.results.forEach(function(r){
+      whSet[r.warehouse] = 1;
+      if(r.shortfall>0) gapRows++;
+      else if(r.demand>0) fullRows++;
+      if(r.assembled===0) zeroRows++;
+    });
+    var whCount = Object.keys(whSet).length;
+    $('kpis').innerHTML =
+      '<div class="kpi k1"><div class="kpi-l">总需求（套）</div><div class="kpi-v">'+res.totals.demand+'</div>'+
+        '<div class="kpi-x">覆盖 '+whCount+' 个仓库 · '+res.results.length+' 个父件行</div></div>'+
+      '<div class="kpi k2"><div class="kpi-l">总组装（套）</div><div class="kpi-v">'+res.totals.assembled+'</div>'+
+        '<div class="kpi-bar"><i style="width:'+Math.min(100,rate).toFixed(1)+'%"></i></div>'+
+        '<div class="kpi-x">齐套率 '+rate.toFixed(1)+'%</div></div>'+
+      '<div class="kpi k3"><div class="kpi-l">齐套率</div><div class="kpi-v">'+rate.toFixed(1)+'%</div>'+
+        '<div class="kpi-x">满需求 '+fullRows+' 行 · 有缺口 '+gapRows+' 行</div></div>'+
+      '<div class="kpi k4"><div class="kpi-l">待补货行</div><div class="kpi-v">'+gapRows+'</div>'+
+        '<div class="kpi-x">其中组装为 0 的 '+zeroRows+' 行</div></div>';
+
+    // Tab 计数
+    $('nResult').textContent = res.results.length;
+    $('nDetail').textContent = (res.consumptionDetail||[]).length;
+    $('nCons').textContent = (res.consumption||[]).length;
+    var slotRows = 0;
+    res.results.forEach(function(r){ slotRows += (r.slots||[]).length; });
+    $('nSlot').textContent = slotRows;
 
     // result table
     var rt = $('resultTable');
@@ -323,7 +738,7 @@
       var cls = r.assembled>=r.demand ? 'ok' : (r.assembled>0?'warn':'bad');
       var rr = r.demand>0 ? (r.assembled/r.demand*100).toFixed(0)+'%' : '-';
       var catLabel = r.category || '单一子件';
-      var catCls = r.isSupplier ? 'ok' : 'mut';
+      var catCls = r.isSupplier ? 'vio' : 'mut';
       h += '<tr><td>'+esc(r.warehouse)+'</td><td>'+esc(r.parent)+'</td>'+
            '<td class="r">'+r.sales+'</td><td class="r">'+r.demand+'</td>'+
            '<td class="r '+cls+'"><b>'+r.assembled+'</b></td>'+
@@ -334,7 +749,7 @@
     h += '</tbody>';
     rt.innerHTML = h;
 
-    // 父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2 拆分展示）
+    // 父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2/3 拆分展示）
     var cdt = $('consDetailTable');
     var h4 = '<thead><tr><th>仓库</th><th>父件</th><th>子件</th><th>类型</th><th class="r">配比</th><th class="r">覆盖套数</th><th class="r">实际消耗</th><th class="r">关系</th><th>类别</th></tr></thead><tbody>';
     var dlist = res.consumptionDetail||[];
@@ -404,7 +819,7 @@
       lines.push([r.warehouse,r.parent,r.sales,r.demand,r.assembled,r.shortfall,(r.category||'单一子件')].map(csvCell).join(','));
     });
     lines.push('');
-    lines.push('父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2 拆分）');
+    lines.push('父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2/3 拆分）');
     lines.push('仓库,父件,子件,类型,配比,覆盖套数,实际消耗,关系,类别');
     (res.consumptionDetail||[]).forEach(function(c){
       lines.push([c.warehouse,c.parent,c.child,(c.isPrimary?'主件':'替代件'),c.ratio,c.setsCovered,c.used,'关系'+(c.relation||1),(c.category||'单一子件')].map(csvCell).join(','));
@@ -416,7 +831,7 @@
       lines.push([c.warehouse,c.child,c.used,c.remaining].map(csvCell).join(','));
     });
     lines.push('');
-    lines.push('各父件 slot 容量（按初始库存测算，含可替换子件合并；子件配比取C列、替换组主件配比取备注换配比）');
+    lines.push('各父件 slot 容量（按初始库存测算，含可替换子件合并；替代件配比取配比列、主件配比取备注换配比）');
     lines.push('仓库,父件,slot,slot容量,配比,子件,库存,转化系数,剩余库存');
     // 口径A：剩余库存 = 该(仓库+SKU)被所有父件消耗后的全局剩余；未被消耗则取初始库存
     var remainMapCsv = new Map();
@@ -527,6 +942,7 @@
     // 确保结果区隐藏（防止任何残留渲染）
     var rp = document.getElementById('resultPanel');
     if (rp) rp.style.display = 'none';
+    setStatus('待导入数据', false);
   });
 })();
 </script>
