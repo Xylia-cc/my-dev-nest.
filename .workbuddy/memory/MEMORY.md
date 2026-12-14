@@ -22,6 +22,13 @@
    - 同一 (父件,仓库,类别) 下有大补货+额外两行需求 → **拆成两个实例**，各自独立封顶、输出两行结果。
    - 引擎实现：`normalizeSource()`（'replenish'|'extra'，别名含 大补/补货/replenish/big/large/main）+ `sourceLabel()`；需求收集新增 `demandByWhCatSrc`（仓库+类别+来源）与 `demandByWhSrc`。
    - 现有 26 个模板都还没有该列 → 全部按额外 → 与改动前**完全等价**（逐行对比 36549 行零变化）。
+0b. ★ **类别不匹配吸收（2026-12-14 用户裁决）**：需求行标注的关系类别没有对应 BOM 组时
+   （如标「单一子件」但 BOM 只有「供应商子件」组），该行需求**吸入现有 BOM 组计算，不丢弃**；
+   大补货/额外标注保留，销量取本类别与被吸收类别的最大值；warnings 提示「已并入…组计算」。
+   （旧逻辑在别的组已认领自己类别需求时直接丢弃这些行 —— 261210 模板曾丢 3 行/443 套大补货。）
+   实例创建结构 = `catSrc[cat]={replenish,extra}`：先认领自己类别，再吸收不匹配类别。
+   ⚠️ 逐行对比必须用 `publish/compare_multiset.js`（键=仓库|父件|类别|来源 的多重集）——
+   旧对比脚本键不含来源，同类别双实例父件键冲突产生大量假差异。
 1. **优先级**：**同一需求来源内**共享子件按「子件销量 = 父件日均 × 配比」降序分配；不同子件各自独立排序竞争。
 2. **可替换子件**：同一(父件,替换组)下子件互为替代。**配比对应**：行内**【子件列】料取【配比列】**；**【替换组列】料(主件)**：若在【子件列】显式列出→取其自身配比列；未列出→按备注「换配比:N」隐式加入（备注也空→取同组替代件的配比）。各子件按「自身库存÷自身配比」**分别 floor 折算后相加**（禁止先加库存再除，碎片不能凑套）；消耗顺序**替代件先扣，用尽再扣主件**。
    - ★ 不足一套的碎片**不使用、不消耗、不展示明细**；消耗量必须 = 覆盖套数 × 配比。BOM 表**不带仓库列**（父件级，全仓共用）。
@@ -68,8 +75,8 @@
 ## 关键实现点（engine.js）
 - **BOM 按关系类别分组**：`bomByParent = Map<parent, {groups: Map<cat,{slots}>}>`。
 - **库存池累加**：同仓同子件多条记录合并累加（勿用 pool.set 覆盖）。
-- **实例发现**：仅由需求行驱动；同(父件,仓库)下供应商组+单一组均建实例、共用 totalDemand。
-- **共享子件分配**：Phase1 理论量（原始库存）→ Phase2 按 childSales 降序扣 pool → Phase3 算 k_actual → Phase4 共享件只出明细、非共享件扣 pool。
+- **实例发现**：仅由需求行驱动，按 (仓库, 父件, 类别, 来源) 建实例、各自封顶。
+- **共享子件分配**：Phase1 理论量（原始库存）→ Phase2 按 childSales 降序扣 pool → Phase3 算 k_actual（`calcKActual`）→ Phase4 共享件只出明细、非共享件扣 pool。
 - **替换组 Phase3/3.5 合并**：共享子件取 `t.allocated`、非共享取 `pool` 当前库存；**分别 floor 折算后相加**（三处统一）。
 - 隐式主件（阶段1.4）：替换组值未显式列为子件时自动加入，配比取同组替代件行 C 列。
 - consumptionDetail[]：{warehouse,parent,sets,slotKey,child,used,ratio,conv,isPrimary,repl,setsCovered,relation,category,isSupplier}；实际消耗 = 覆盖套数 × 配比。
@@ -77,17 +84,14 @@
 - **BOM 支持两种列序**：表头跟着换（按表头名匹配）/ 表头不动只换数据（前 50 行中位数比较）。
 
 ## 输出表列结构（各父件 slot 容量，9 列）
-- 页面：仓库|父件|slot|子件(主/替代)|配比|库存|转化系数|slot容量|**剩余库存**
-- CSV/XLSX：仓库|父件|slot|slot容量|配比|子件|库存|转化系数|**剩余库存**
-- ⚠️ 页面与导出列序**不一致**（历史遗留）。
+- 页面：仓库|父件|slot|子件(主/替代)|配比|库存|转化系数|slot容量|**剩余库存**；CSV/XLSX：仓库|父件|slot|slot容量|配比|子件|库存|转化系数|**剩余库存**（⚠️ 两处列序不一致，历史遗留）。
 - **「剩余库存」口径 A（全局）** = 库存表原始库存 − 该(仓库,SKU)被**所有父件**消耗的总量。取 `consumption[].remaining`，未消耗的取 `ch.inv`。
 - ★ slot 表「库存」列 `ch.inv` 是**批次开始时的快照**，非全局初始库存。**对账必须以库存表原始值为基准**。
 
 ## 导出数字格式化
 - **XLSX** `xnum(v)`：纯数字字符串/数字 → 数字；空 → null。**CSV** `csvCell(x)`：数字不加引号。
 - ★ `childDetail` **没有 `ratio` 字段**，slot 表配比必须用 **`ch.repl`**（=ratio）。此前误用 `ch.ratio` 导致配比列长期为空（已修）。
-- 保留文本：仓库、slot（如 `C:1735572`）、类型、关系类别、类别、关系（`关系1` 带前缀为既定格式）。
-- slot 表子件列去掉 `(替代件)` 后缀（否则混合类型使整列变文本）。
+- 保留文本：仓库、slot（如 `C:1735572`）、类型、关系类别、类别、关系（`关系1` 带前缀为既定格式）。slot 表子件列去掉 `(替代件)` 后缀（否则混合类型使整列变文本）。
 
 ## 沙箱环境坑
 1. **禁止覆盖写已有文件**（EPERM）→ 每次构建输出到全新目录或新文件名。**删除文件被 safe-delete 拦截** → 用 `mv` 移到 `.workbuddy/tmp/`；打包脚本改用「时间戳目录 + 先写 .new 再 rename 原子覆盖」。
@@ -102,32 +106,27 @@
 ## Bug 修复记录（精简）
 | 日期 | 现象 | 根因 → 修复 |
 |---|---|---|
-| 09-30 | `1806067` 组装 0 / `1728820` 明细缺料 | 替换组各 child 独立查 allocated → 合并算 maxSets；rel1Sets 初值 0 改 -1 哨兵 |
-| 10-05 | `1064109` 需求覆盖 / `1621249` 组装 0 | `Map<wh,demand>` 同键覆盖 → `demandByWhCat` 分存；共享取 allocated、非共享取 pool |
-| 10-06~07 | 脏行 / 碎片被消耗 / 剩余负数对账不符 | 容量改为各子件分别 floor 后相加；`take=floor(take/ratio)*ratio`；共享主件从 allocated 扣、每实例末尾结算 |
-| 10-15 | BOM 列交换即崩溃 | `warnings` 定义在使用点之后 → 提前定义 + 中位数比较 |
-| 10-19 | 关系3 组内混用 | 批次3 右边界取**最大**容量 → 改取**最小**；主件扣减按可用量裁剪 |
-| 10-22~23 | 页面打开报错 / 打开就显示示例结果 / 离线版脚本不执行 | `SAMPLE_DATA.SAMPLE` 兼容写法 + try/catch；load 只隐藏结果区；xlsx 库源码包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` |
-| 10-27 | `1743969` 关系2 少一子件 | 批次2 硬编码纯主件 → 改为「先用替代件，不够再主件」 |
-| 12-07 | 共享料被「预定锁死」（`1482215` 只组 53/150） | Phase3.5 重分配未排除「自己就组不出更多套」的父件 → 改为**联合可行分配**（`achievableSets`+`needForSets`）→ 53→149 |
+| 09-30~10-07 | 组装 0 / 明细缺料 / 需求覆盖 / 脏行 / 碎片被消耗 / 剩余负数对账不符 | 替换组合并 allocated 算 maxSets；rel1Sets 哨兵 -1；`demandByWhCat` 分存；容量分别 floor 后相加；`take=floor(take/ratio)*ratio`；共享主件从 allocated 扣 |
+| 10-15 | BOM 列交换即崩溃 | `warnings` 提前定义 + 中位数比较 |
+| 10-19 | 关系3 组内混用 | 批次3 右边界取**最小**容量；主件扣减按可用量裁剪 |
+| 10-22~23 | 页面打开报错 / 打开就显示示例结果 / 离线版脚本不执行 | `SAMPLE_DATA.SAMPLE` 兼容写法 + try/catch；load 只隐藏结果区；xlsx 库包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` |
+| 10-27 | `1743969` 关系2 少一子件 | 批次2 改为「先用替代件，不够再主件」 |
+| 12-07 | 共享料被「预定锁死」（`1482215` 只组 53/150） | Phase3.5 改**联合可行分配**（`achievableSets`+`needForSets`）→ 53→149 |
 
 ## 跨电脑迁移 + 交付（2026-12-07）
-- **完整源码交付包**：`node publish/package_delivery.js` → **项目上级目录**的 `供应链管理系统_V1.0_完整源码交付包.zip`。含源码 + **记忆文件全量**（新机 WorkBuddy 打开即读懂项目）+ 8 份交付文档（README/PROJECT_CONTEXT/DEVELOPMENT/DATABASE/API/CHANGELOG/WORKBUDDY_GUIDE/交付清单）+ `samples/样例模板.xlsx`（脱敏合成）+ `site/` 产物 + `repo.bundle`。**排除**：node_modules/tmp/历史发布目录/真实业务模板/`.env` 与 token。
-- **路径配置中心** `config/paths.js`（零依赖，自动加载 `.env`）：模板路径走 `cfg.template(name)` / `cfg.findTemplate(name)`，搜索顺序 = `.env` 的 `TEMPLATE_FILE` → `TEMPLATE_DIR` → `samples/` → `assembly_calculator/sample_files/`。找不到时抛**带操作指引**的错误而非崩溃。
-- **环境依赖扫描** `publish/scan_env_deps.js`：扫盘符/用户目录/内网IP/端口/密钥；**区分「说明性内容」与「真实依赖」**（.md/.env.example 示例、记忆文件历史叙述、`%USERPROFILE%` 引用均判无害）。最终 严重0/高危0/低危0。**记忆脱敏** `publish/sanitize_memory.js`（本机IP/机器路径 → 占位符）。
-- ★ **中文文件名打包坑**：`git archive --format=tar | tar -xf -` 会按本地 CP936 解码 UTF-8 名 → 中文名在磁盘阶段就乱码（`一键发布.bat`→`涓€閿甯_bat`）；`tar -a` 转 zip 会二次降级 → 必须用 `publish/zip_writer.js`（纯 Node，deflate + bit11 UTF-8 标志位）。
-  ⚠️ `writeUInt32LE(0o100644 << 16, 38)` 会 `ERR_OUT_OF_RANGE` → 须写 `((0o100644 << 16) >>> 0)`。
+- **完整源码交付包**：`node publish/package_delivery.js` → **项目上级目录**的 `供应链管理系统_V1.0_完整源码交付包.zip`。含源码 + 记忆文件全量（新机 WorkBuddy 即读懂项目）+ 8 份交付文档 + `samples/样例模板.xlsx`（脱敏合成）+ `site/` 产物 + `repo.bundle`。排除：node_modules/tmp/历史发布目录/真实业务模板/`.env` 与 token。
+- **路径配置中心** `config/paths.js`（零依赖，自动加载 `.env`）：模板路径走 `cfg.template(name)` / `cfg.findTemplate(name)`，搜索顺序 = `.env` 的 `TEMPLATE_FILE` → `TEMPLATE_DIR` → `samples/` → `assembly_calculator/sample_files/`。找不到时抛**带操作指引**的错误。
+- **环境依赖扫描** `publish/scan_env_deps.js`（区分「说明性内容」与「真实依赖」，.md/.env.example/记忆叙述均判无害）；**记忆脱敏** `publish/sanitize_memory.js`（本机IP/机器路径 → 占位符）。
+- ★ **中文文件名打包坑**：`git archive --format=tar | tar -xf -` 按本地 CP936 解码 UTF-8 名 → 中文名磁盘阶段就乱码；`tar -a` 转 zip 二次降级 → 必须用 `publish/zip_writer.js`（纯 Node，deflate + bit11 UTF-8 标志位）。⚠️ `writeUInt32LE(0o100644 << 16, 38)` 会 `ERR_OUT_OF_RANGE` → 须写 `((0o100644 << 16) >>> 0)`。
 
 ## 部署与验证
-- ⚠️ **沙箱链接无法对外分享（已读源码确认）**：分享链接由服务端 PaaS `/workspaces/{spaceKey}/links` 生成，令牌随平台会话注入，工具层拿不到 → **仅在 WorkBuddy 内嵌预览器可用**，外部一律 403「链接不完整」。
-- **GitHub Pages 发布（已上线）**：`bash publish/github_push.sh`（或 Windows 双击 `publish\一键发布.bat`）；token 存 `~/.workbuddy/github_token.txt`（600 权限，不在仓库）。
-  - ★ **Pages 部署模式互斥坑**：用 `source:{branch}` 开启 → `build_type=legacy`，但本项目用 `upload-pages-artifact`+`deploy-pages`（Actions 模式）→ 仓库根目录无 index.html → **线上返回 GitHub 的 404 页（HTTP 200 但内容是 404）**。必须 `build_type='workflow'`；已存在 legacy 时 PATCH 改，不支持则 DELETE+POST+rerun。已写进 `github_auto_publish.js`。
-  - ★ 仓库名拿不准时先列用户公开仓库：`GET /users/<user>/repos`（实际是 `my-dev-nest.` 带尾点，猜 `my-dev-nest` 会 404）。
-  - ★ 私有仓库无法公开访问 Pages（免费版不支持，Pro 版访问需登录自己账号）。
-  - ⚠️ **GitHub 连接时通时断**：`GIT_CURL_VERBOSE=1 git ls-remote <url>` 判断（TLS 成功+401=认证问题；超时=网络抖动，**先重试**别下"被墙"结论）。推送常需重试 2~3 次。
-  - ⚠️ **git 的 GUI 弹窗在沙箱不可用**（`/dev/tty: No such device`）→ 必须用 token + extraheader 非交互方式。Device Flow 端点被重置。
-- **局域网临时分享**：`bash publish/serve_lan.sh` → `http://<本机IP>:8899/`，同事同网段可开，需本机常开。
-- **离线单文件版**（零外部依赖、双击即开、可微信传）：`site/分仓组装量计算器-离线版.html`（约 977KB）。
-- ★ **单文件版构建铁律**（`publish/build_gh.js`）：第三方库源码含 HTML 标签字面量时，必须包成 JSON 字符串字面量并把所有 `<` 转成 `\u003c`，运行时 `eval()` 执行。⚠️ 不可写 `JSON.parse(...)`（`JSON.stringify` 的结果已是 JS 字符串字面量，再 parse 报 `Unexpected token '/'`）。
+- ⚠️ **沙箱链接无法对外分享（已读源码确认）**：令牌随平台会话注入 → 仅 WorkBuddy 内嵌预览器可用，外部一律 403。
+- **GitHub Pages 发布（已上线）**：`bash publish/github_push.sh`（或双击 `publish\一键发布.bat`）；token 存 `~/.workbuddy/github_token.txt`（600 权限，不在仓库）。
+  - ★ **Pages 部署模式互斥坑**：`source:{branch}` → `build_type=legacy`，但本项目用 Actions 模式（`upload-pages-artifact`+`deploy-pages`）→ 仓库根无 index.html → **线上返回 GitHub 的 404 页（HTTP 200 但内容是 404）**。必须 `build_type='workflow'`；已写入 `github_auto_publish.js`。
+  - ★ 仓库名拿不准时先列用户公开仓库 `GET /users/<user>/repos`（实际是 `my-dev-nest.` 带尾点）。★ 私有仓库无法公开访问 Pages。
+  - ⚠️ **GitHub 连接时通时断**：超时=网络抖动，**先重试**（推送常需 2~3 次）别下"被墙"结论。⚠️ git GUI 弹窗在沙箱不可用（`/dev/tty`）→ 必须 token + extraheader 非交互。
+- **局域网临时分享**：`bash publish/serve_lan.sh` → `http://<本机IP>:8899/`。**离线单文件版**：`site/分仓组装量计算器-离线版.html`（约 977KB，双击即开）。
+- ★ **单文件版构建铁律**（`publish/build_gh.js`）：库源码含 HTML 标签字面量时包成 JSON 字符串字面量（`<`→`\u003c`）+ `eval()` 执行；不可再写 `JSON.parse(...)`（会报 `Unexpected token '/'`）。
 - **全量校验三项须为 0**：负剩余、超库存（消耗>原始库存）、脏行（覆盖0却有消耗）。
+- **逐行对比必须用多重集**：`publish/compare_multiset.js`（键=仓库|父件|类别|来源）。旧对比脚本键不含来源，同类别双实例（大补货+额外）父件键冲突 → 大量假差异。
 
