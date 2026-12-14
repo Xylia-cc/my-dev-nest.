@@ -169,5 +169,25 @@ console.log('\n【用例7】无「需求来源」列的旧模板 → 行为不�
   check('组装正常', row.assembled, 10);
 }
 
+console.log('\n【用例8】类别不匹配走兜底时，保留「大补货」标注：');
+console.log('  BOM 只有供应商子件组，需求行标「单一子件」+「大补货」→ 兜底后来源仍应为大补货');
+{
+  const r = mk(
+    [['PW', 1, 'C1', '', '', '供应商子件']],
+    [['PW', 'W', 40, 5, '单一子件', '大补货'],
+     ['PW', 'W', 20, 5, '单一子件', '额外']],
+    [['C1', 'W', 100]]
+  );
+  const rows = r.results.filter(x => x.parent === 'PW');
+  console.log('    结果行数=' + rows.length);
+  rows.forEach(x => console.log('      来源=' + x.source + ' 需求=' + x.demand + ' 组装=' + x.assembled + ' 类别=' + x.category));
+  const rq = rows.find(x => x.source === '大补货');
+  const re = rows.find(x => x.source === '额外');
+  check('兜底后大补货实例存在（40 套）', rq ? rq.demand : -1, 40);
+  check('兜底后额外实例存在（20 套）', re ? re.demand : -1, 20);
+  check('大补货先满足 40', rq ? rq.assembled : -1, 40);
+  check('额外再满足 20', re ? re.assembled : -1, 20);
+}
+
 console.log('\n需求来源测试:', ok ? '✅ 全部通过' : '❌ 存在失败');
 process.exit(ok ? 0 : 1);

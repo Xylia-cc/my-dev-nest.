@@ -428,58 +428,71 @@
       info.demandByWh.forEach(function (totalDemand, wh) {
         // ── 该(父件,仓库)的需求按「关系类别」分配给各组装组 ──
         //   ★ 规则（2026-12-07 用户明确）：各组按【各自对应类别】的需求封顶
-        //     · 组「供应商子件」用需求表里标了「供应商子件」的需求行
-        //     · 组「单一子件」  用需求表里标了「单一子件」的需求行
-        //   ★ 早期实现遗留的「共用池 D + 供应商已组多少就扣另一组」已删除
+        //   ★ 类别不匹配吸收（2026-12-14 用户裁决）：需求行标注的类别若没有对应
+        //     BOM 组（如标「单一子件」但 BOM 只有「供应商子件」组），该行需求
+        //     **吸入现有 BOM 组计算**，不丢弃 —— 需求来源（大补货/额外）标注保留。
         //
-        //   分配步骤：
-        //     1) 各组先认领自己类别的需求行 → dCat
-        //     2) 已被认领的需求合计 matched
-        //     3) 剩余未认领需求 residual = totalDemand − matched
-        //        → 只在没有别的组认领需求时，才整份给本组（防止需求凭空丢失）
-        var demandByCat = new Map();   // cat → 该组认领的需求
-        var matched = 0;
+        //   实现：catSrc[cat] = {replenish, extra}
+        //     1) 各组先认领自己类别的需求行
+        //     2) 不属于任何 BOM 组的类别需求 → 吸收给现有的组（吸收时记录来源）
+        var catSrc = new Map();   // cat → {replenish, extra}
         pobj.groups.forEach(function (group, cat) {
           if (group.slots.size === 0) return;
-          var d = info.demandByWhCat.get(wh + '||' + cat) || 0;
-          demandByCat.set(cat, d);
-          matched += d;
+          catSrc.set(cat, {
+            replenish: info.demandByWhCatSrc.get(wh + '||' + cat + '||replenish') || 0,
+            extra: info.demandByWhCatSrc.get(wh + '||' + cat + '||extra') || 0
+          });
         });
 
+        // 吸收：不属于任何 BOM 组的类别需求（类别归一化只有 supplier/single 两种，
+        //       所以「不匹配」只会发生在 BOM 只有一个组、需求标了另一个类别的场景）
+        var absorbedCats = [];    // 被吸收的需求行类别（用于取销量）
+        var absorbedRep = 0, absorbedExt = 0;
+        info.demandByWhCatSrc.forEach(function (v, key) {
+          var parts = key.split('||');
+          if (parts[0] !== wh) return;
+          if (catSrc.has(parts[1])) return;          // 该类别有 BOM 组，已认领
+          var target = null;
+          pobj.groups.forEach(function (g, c) {
+            if (g.slots.size > 0 && target === null) target = c;
+          });
+          if (target === null) return;               // 无可用组（理论不可达）
+          var t = catSrc.get(target);
+          if (parts[2] === 'replenish') { t.replenish += v; absorbedRep += v; }
+          else { t.extra += v; absorbedExt += v; }
+          if (absorbedCats.indexOf(parts[1]) < 0) absorbedCats.push(parts[1]);
+        });
+        if (absorbedCats.length) {
+          var absorbedTotal = absorbedRep + absorbedExt;
+          warnings.push('父件『' + parent + '@' + wh + '』的需求行标注类别为「' +
+            catLabel(absorbedCats[0]) + '」，但 BOM 关系里没有该类别的组装组，已并入「' +
+            catLabel(catSrc.keys().next().value) + '」组计算（' + absorbedTotal + ' 套）。');
+        }
+
         pobj.groups.forEach(function (group, cat) {
           if (group.slots.size === 0) return;
+          var sc = catSrc.get(cat);
+          var demandQty = sc.replenish + sc.extra;
+          if (demandQty <= 0) return;   // 本组无任何需求（含吸收后仍为 0）→ 不组
 
-          var demandQty = demandByCat.get(cat) || 0;
-          if (demandQty <= 0) {
-            // 本组没有自己类别的需求行
-            //   · 若已有别的组认领了需求 → 本组不参与（各组按各自需求，无需求即不组）
-            //   · 若没人认领（如 BOM 只有一组、需求却标了别的类别）→ 用总需求兜底
-            if (matched > 0) return;
-            demandQty = totalDemand;
-          }
-
-          // ★ 销量按 (仓库, 关系类别) 取 —— 同父件不同组各用自己需求行的销量（规则① 的排序依据）
+          // ★ 销量：本组自己需求行的销量，与被吸收需求行的销量取最大（规则① 排序依据）
           var whSales = info.salesByWhCat.has(wh + '||' + cat)
             ? info.salesByWhCat.get(wh + '||' + cat)
             : (info.salesByWh.has(wh) ? info.salesByWh.get(wh) : 0);
+          absorbedCats.forEach(function (ac) {
+            var s2 = info.salesByWhCat.get(wh + '||' + ac) || 0;
+            if (s2 > whSales) whSales = s2;
+          });
 
           // ── ★ 需求来源拆分（2026-12-14 用户新增）──
           //   同一 (父件,仓库,类别) 下可能有两行需求：一行「大补货」、一行「额外」。
           //   两者的需求各自独立封顶 → 拆成两个实例，大补货实例优先分配库存。
-          //   拆分依据：需求表里该 (仓库,类别) 下按来源分别累计的需求量。
+          //   拆分依据：需求表里该 (仓库,类别) 下按来源分别累计的需求量（含吸收）。
           var srcList = [];
-          var dReplenish = info.demandByWhCatSrc.get(wh + '||' + cat + '||replenish') || 0;
-          var dExtra = info.demandByWhCatSrc.get(wh + '||' + cat + '||extra') || 0;
-          if (dReplenish > 0) srcList.push({ source: 'replenish', qty: dReplenish });
-          if (dExtra > 0) srcList.push({ source: 'extra', qty: dExtra });
-
+          if (sc.replenish > 0) srcList.push({ source: 'replenish', qty: sc.replenish });
+          if (sc.extra > 0) srcList.push({ source: 'extra', qty: sc.extra });
           if (srcList.length === 0) {
-            // 该类别没有按来源拆分的记录（例如 BOM 类别与需求类别不一致走了兜底）
-            //   → 整份需求归到「额外」（优先级最低，保守处理）
-            srcList.push({ source: 'extra', qty: demandQty });
-          } else if (srcList.length === 1 && srcList[0].qty > demandQty) {
-            // 兜底总量大于按来源累计量（类别不匹配场景）→ 差额补到「额外」
-            srcList[0].qty = demandQty;
+            srcList.push({ source: 'extra', qty: demandQty });   // 理论不可达，保险
           }
 
           srcList.forEach(function (sd) {
