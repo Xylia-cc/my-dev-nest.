@@ -333,16 +333,13 @@
 
     // result table
     var rt = $('resultTable');
-    var h = '<thead><tr><th>仓库</th><th>父件</th><th>需求来源</th><th class="r">销量</th><th class="r">需求</th><th class="r">组装量</th><th class="r">缺口</th><th>齐套率</th><th>关系类别</th></tr></thead><tbody>';
+    var h = '<thead><tr><th>仓库</th><th>父件</th><th class="r">销量</th><th class="r">需求</th><th class="r">组装量</th><th class="r">缺口</th><th>齐套率</th><th>关系类别</th></tr></thead><tbody>';
     res.results.forEach(function(r){
       var cls = r.assembled>=r.demand ? 'ok' : (r.assembled>0?'warn':'bad');
       var rr = r.demand>0 ? (r.assembled/r.demand*100).toFixed(0)+'%' : '-';
       var catLabel = r.category || '单一子件';
       var catCls = r.isSupplier ? 'ok' : 'mut';
-      var srcLabel = r.source || '额外';
-      var srcCls = srcLabel === '大补货' ? 'ok' : 'mut';
       h += '<tr><td>'+esc(r.warehouse)+'</td><td>'+esc(r.parent)+'</td>'+
-           '<td><span class="pill '+srcCls+'">'+esc(srcLabel)+'</span></td>'+
            '<td class="r">'+r.sales+'</td><td class="r">'+r.demand+'</td>'+
            '<td class="r '+cls+'"><b>'+r.assembled+'</b></td>'+
            '<td class="r '+(r.shortfall>0?'bad':'')+'">'+r.shortfall+'</td>'+
@@ -417,9 +414,9 @@
 
   function buildCsv(res){
     var lines = [];
-    lines.push('仓库,父件,需求来源,销量,需求,组装量,缺口,关系类别');
+    lines.push('仓库,父件,销量,需求,组装量,缺口,关系类别');
     res.results.forEach(function(r){
-      lines.push([r.warehouse,r.parent,(r.source||'额外'),r.sales,r.demand,r.assembled,r.shortfall,(r.category||'单一子件')].map(csvCell).join(','));
+      lines.push([r.warehouse,r.parent,r.sales,r.demand,r.assembled,r.shortfall,(r.category||'单一子件')].map(csvCell).join(','));
     });
     lines.push('');
     lines.push('父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2 拆分）');
@@ -492,8 +489,8 @@
     if(!LAST) return;
     if(typeof XLSX==='undefined'){ alert('XLSX 组件未加载（可能离线），请用导出CSV。'); return; }
     var wb = XLSX.utils.book_new();
-    var resRows = [['仓库','父件','需求来源','销量','需求','组装量','缺口','关系类别']];
-    LAST.results.forEach(function(r){ resRows.push([r.warehouse,xnum(r.parent),(r.source||'额外'),xnum(r.sales),xnum(r.demand),xnum(r.assembled),xnum(r.shortfall),(r.category||'单一子件')]); });
+    var resRows = [['仓库','父件','销量','需求','组装量','缺口','关系类别']];
+    LAST.results.forEach(function(r){ resRows.push([r.warehouse,xnum(r.parent),xnum(r.sales),xnum(r.demand),xnum(r.assembled),xnum(r.shortfall),(r.category||'单一子件')]); });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resRows), '组装结果');
     var cdRows = [['仓库','父件','子件','类型','配比','覆盖套数','实际消耗','关系','类别']];
     (LAST.consumptionDetail||[]).forEach(function(c){ cdRows.push([c.warehouse,xnum(c.parent),xnum(c.child),(c.isPrimary?'主件':'替代件'),xnum(c.ratio),xnum(c.setsCovered),xnum(c.used),'关系'+(c.relation||1),(c.category||'单一子件')]); });

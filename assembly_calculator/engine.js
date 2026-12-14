@@ -1215,6 +1215,58 @@
       processBatch(extraList);
     });
 
+    // ═══════════════════════════════════════════════════════════════
+    // ★ 输出层合并（2026-12-14 用户裁决）：
+    //   大补货/额外只在引擎内部分配库存（保证优先级），输出不区分来源：
+    //   1) 组装结果：同(仓库,父件,关系类别) 累加为一行（需求/组装/缺口求和）
+    //   2) 父件消耗明细：同(仓库,父件,slot,子件,关系) 合并（覆盖套数/消耗量累加）
+    // ═══════════════════════════════════════════════════════════════
+    (function () {
+      // 1) 组装结果合并
+      var rMap = new Map();
+      var rOrder = [];
+      results.forEach(function (r) {
+        var k = r.warehouse + '||' + r.parent + '||' + r.category;
+        if (!rMap.has(k)) { rMap.set(k, r); rOrder.push(k); return; }
+        var m = rMap.get(k);
+        m.demand += r.demand;
+        m.assembled += r.assembled;
+        m.shortfall += r.shortfall;
+        // 瓶颈说明合并：去掉「齐套满足」后按出现顺序拼接去重
+        var bts = [];
+        [m.bottleneck, r.bottleneck].forEach(function (t) {
+          if (t && t !== '齐套满足' && bts.indexOf(t) < 0) bts.push(t);
+        });
+        m.bottleneck = bts.length ? bts.join('；') : '齐套满足';
+        delete m.source;   // 合并后不再区分来源
+        // slots：保留首个实例的 slotCaps（其库存快照 = 初始库存，最接近旧版单实例视图）
+      });
+      results = rOrder.map(function (k) { return rMap.get(k); });
+
+      // 2) 父件消耗明细合并
+      var dMap = new Map();
+      var dOrder = [];
+      consumed.forEach(function (c) {
+        var k = c.warehouse + '||' + c.parent + '||' + c.slotKey + '||' + c.child + '||' + c.relation;
+        if (!dMap.has(k)) {
+          dMap.set(k, {
+            warehouse: c.warehouse, parent: c.parent, sets: c.sets,
+            slotKey: c.slotKey, child: c.child, used: c.used, ratio: c.ratio,
+            conv: c.conv, isPrimary: c.isPrimary, repl: c.repl,
+            setsCovered: c.setsCovered, relation: c.relation, category: c.category,
+            isSupplier: c.isSupplier
+          });
+          dOrder.push(k);
+          return;
+        }
+        var m = dMap.get(k);
+        m.sets += c.sets;               // 两实例组装套数之和 = 该父件总组装
+        m.setsCovered += c.setsCovered;
+        m.used += c.used;
+      });
+      consumed = dOrder.map(function (k) { return dMap.get(k); });
+    })();
+
     // 消耗汇总（按 仓库||子件 聚合）
     var consMap = new Map();
     consumed.forEach(function (c) {
