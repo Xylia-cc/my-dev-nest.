@@ -89,6 +89,24 @@
     return 'single'; // 含「单一」/ single / 其他/空白 一律按单一子件（需求封顶）
   }
 
+  // ★ 需求来源归一化（2026-12-14 用户新增需求）
+  //   · 「大补货」→ 'replenish'（优先级 0，先满足）
+  //   · 「额外」  → 'extra'（优先级 1，大补货满足后用剩余库存）
+  //   · 空白/其他 → 'extra'（缺省按额外处理，视为普通需求）
+  //   优先级：replenish 严格优先于 extra（优先于销量排序）。
+  function normalizeSource(v) {
+    if (v == null) return 'extra';
+    var s = String(v).trim();
+    if (!s) return 'extra';
+    var l = s.toLowerCase();
+    if (s.indexOf('大补货') >= 0 || s.indexOf('大补') >= 0 || s.indexOf('补货') >= 0
+        || l === 'replenish' || l === 'replenishment' || l === 'big' || l === 'large'
+        || l === 'main' || l.indexOf('replenish') >= 0) return 'replenish';
+    return 'extra';
+  }
+  function sourceLabel(s) { return s === 'replenish' ? '大补货' : '额外'; }
+  function sourcePriority(s) { return s === 'replenish' ? 0 : 1; }
+
   // 关系类别归一化值 -> 中文展示标签
   function catLabel(c) {
     if (c === 'supplier') return '供应商子件';
@@ -143,7 +161,8 @@
       仓库: ['仓库', 'wh', 'warehouse', '仓'],
       需求: ['需求', 'demand', 'qty', '数量', '计划量'],
       销量: ['销量', 'sales', '销', '日均销量', '销量(优先级)'],
-      关系类别: ['关系类别', 'category', '关系', '类别', '类型', 'type']
+      关系类别: ['关系类别', 'category', '关系', '类别', '类型', 'type'],
+      需求来源: ['需求来源', 'source', '来源', '需求类型', '补货类型']
     });
     var inv = normalize(rawInv, {
       子件: ['子件', 'child', '元件', '组件'],
@@ -348,17 +367,21 @@
     demand.forEach(function (r) { allWarehouses.add(whOf(r.仓库)); });
 
     // 4) 收集需求信息
-    var demandInfo = new Map(); // parent → { salesByWh: Map<wh, sales>, demandByWh: Map<wh, totalDemand>, demandByWhCat: Map<wh+'||'+cat, demand> }
+    //    ★ 需求来源（2026-12-14 用户新增）：大补货 / 额外
+    //      同一 (仓库,父件,类别) 可能同时有大补货与额外两行需求 → 必须分开累计，
+    //      两者各自独立封顶，且大补货优先满足（优先于销量排序）。
+    var demandInfo = new Map(); // parent → { salesByWh, salesByWhCat, demandByWh, demandByWhCat, demandByWhCatSrc }
     demand.forEach(function (r) {
       var p = String(r.父件 == null ? '' : r.父件).trim();
       var w = whOf(r.仓库);
       var cat = normalizeCat(r.关系类别) || 'single';
+      var src = normalizeSource(r.需求来源);   // 'replenish'(大补货) | 'extra'(额外/空白)
       if (!p) return;
       if (!bomByParent.has(p)) {
         warnings.push('需求中的父件『' + p + '』在 BOM 关系里不存在，跳过');
         return;
       }
-      if (!demandInfo.has(p))       demandInfo.set(p, { salesByWh: new Map(), salesByWhCat: new Map(), demandByWh: new Map(), demandByWhCat: new Map() });
+      if (!demandInfo.has(p))       demandInfo.set(p, { salesByWh: new Map(), salesByWhCat: new Map(), demandByWh: new Map(), demandByWhCat: new Map(), demandByWhCatSrc: new Map(), demandByWhSrc: new Map() });
       var info = demandInfo.get(p);
       var s = num(r.销量, 0);
       // ★ 销量按 (仓库, 关系类别) 分别存储 —— 同父件不同类别的需求行可能有不同销量，
@@ -377,6 +400,12 @@
       if (d > 0) {
         info.demandByWh.set(w, (info.demandByWh.get(w) || 0) + d); // 总需求累加
         info.demandByWhCat.set(w + '||' + cat, (info.demandByWhCat.get(w + '||' + cat) || 0) + d);
+        // ★ 按来源分别累计（大补货 / 额外各自独立封顶）
+        var srcKey = w + '||' + cat + '||' + src;
+        info.demandByWhCatSrc.set(srcKey, (info.demandByWhCatSrc.get(srcKey) || 0) + d);
+        // 按 (仓库, 来源) 统计总量 —— 用于「该来源没有任何需求行时按比例回退」
+        var whSrcKey = w + '||' + src;
+        info.demandByWhSrc.set(whSrcKey, (info.demandByWhSrc.get(whSrcKey) || 0) + d);
       }
     });
 
@@ -389,7 +418,11 @@
     var instances = [];
 
     bomByParent.forEach(function (pobj, parent) {
-      var info = demandInfo.get(parent) || { salesByWh: new Map(), salesByWhCat: new Map(), demandByWh: new Map(), demandByWhCat: new Map() };
+      var info = demandInfo.get(parent) || {
+        salesByWh: new Map(), salesByWhCat: new Map(),
+        demandByWh: new Map(), demandByWhCat: new Map(),
+        demandByWhCatSrc: new Map(), demandByWhSrc: new Map()
+      };
 
       // 仅从需求行驱动（无需求 → 不组装）
       info.demandByWh.forEach(function (totalDemand, wh) {
@@ -429,15 +462,39 @@
           var whSales = info.salesByWhCat.has(wh + '||' + cat)
             ? info.salesByWhCat.get(wh + '||' + cat)
             : (info.salesByWh.has(wh) ? info.salesByWh.get(wh) : 0);
-          instances.push({
-            parent: parent,
-            warehouse: wh,
-            category: cat,
-            sales: whSales,           // 按仓库各自的销量
-            demandQty: demandQty,
-            totalDemand: demandQty,   // 封顶用：各组按自身类别需求
-            group: group,
-            independentCap: true      // ★ 各组按各自需求独立封顶（不再有"共用池 D"）
+
+          // ── ★ 需求来源拆分（2026-12-14 用户新增）──
+          //   同一 (父件,仓库,类别) 下可能有两行需求：一行「大补货」、一行「额外」。
+          //   两者的需求各自独立封顶 → 拆成两个实例，大补货实例优先分配库存。
+          //   拆分依据：需求表里该 (仓库,类别) 下按来源分别累计的需求量。
+          var srcList = [];
+          var dReplenish = info.demandByWhCatSrc.get(wh + '||' + cat + '||replenish') || 0;
+          var dExtra = info.demandByWhCatSrc.get(wh + '||' + cat + '||extra') || 0;
+          if (dReplenish > 0) srcList.push({ source: 'replenish', qty: dReplenish });
+          if (dExtra > 0) srcList.push({ source: 'extra', qty: dExtra });
+
+          if (srcList.length === 0) {
+            // 该类别没有按来源拆分的记录（例如 BOM 类别与需求类别不一致走了兜底）
+            //   → 整份需求归到「额外」（优先级最低，保守处理）
+            srcList.push({ source: 'extra', qty: demandQty });
+          } else if (srcList.length === 1 && srcList[0].qty > demandQty) {
+            // 兜底总量大于按来源累计量（类别不匹配场景）→ 差额补到「额外」
+            srcList[0].qty = demandQty;
+          }
+
+          srcList.forEach(function (sd) {
+            if (sd.qty <= 0) return;
+            instances.push({
+              parent: parent,
+              warehouse: wh,
+              category: cat,
+              source: sd.source,             // ★ 'replenish'(大补货) | 'extra'(额外)
+              sales: whSales,                // 按仓库各自的销量
+              demandQty: sd.qty,
+              totalDemand: sd.qty,          // 封顶用：各组按自身类别+来源需求
+              group: group,
+              independentCap: true          // ★ 各组按各自需求独立封顶（不再有"共用池 D"）
+            });
           });
         });
       });
@@ -1119,14 +1176,30 @@
             shortfall: Math.max(0, demandQty - k),
             bottleneck: bottleneckText,
             category: categoryLabel,
+            source: sourceLabel(inst.source),   // ★ 需求来源：大补货 / 额外
             isSupplier: isSupplier,
             slots: t.slotCaps
           });
         });
       }
 
-      // ★ 单批次：供应商组与单一组一起参与分配，共享料按 childSales 跨组统一排序（规则①）
-      processBatch(ilist);
+      // ★★ 需求来源两阶段执行（2026-12-14 用户新增需求）★★
+      //   阶段1 = 大补货需求：全部大补货实例先参与分配（跨父件、跨类别统一按 childSales 排序）
+      //   阶段2 = 额外需求  ：大补货阶段用掉的库存已扣减；大补货不齐套释放回池的部分
+      //                      也能被额外需求使用（符合「不齐套的库存会再次回库存池」）
+      //
+      //   ★ 阶段之间不做库存回滚：Phase4 扣减的是实际消耗（齐套部分），
+      //     Phase3.5 已把「多占但用不掉」的部分释放回 pool → 阶段2 自然只能用剩余库存。
+      //     即「大补货齐套占用的库存」不会被额外需求挪用。
+      //
+      //   阶段内仍按规则①（childSales 降序）分配共享料；阶段间「大补货优先于额外」。
+      var replenishList = ilist.filter(function (i) { return i.source === 'replenish'; });
+      var extraList = ilist.filter(function (i) { return i.source !== 'replenish'; });
+
+      // 阶段1：大补货
+      processBatch(replenishList);
+      // 阶段2：额外（大补货不齐套释放回池的库存可用；齐套占用的不可用）
+      processBatch(extraList);
     });
 
     // 消耗汇总（按 仓库||子件 聚合）

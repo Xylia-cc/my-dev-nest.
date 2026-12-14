@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node publish/build_gh.js",
     "publish": "bash publish_gh.sh",
-    "test": "node assembly_calculator/test_engine.js && node assembly_calculator/test_rule2.js && node assembly_calculator/test_rule3.js && node assembly_calculator/test_category.js"
+    "test": "node assembly_calculator/test_engine.js && node assembly_calculator/test_rule2.js && node assembly_calculator/test_rule3.js && node assembly_calculator/test_category.js && node assembly_calculator/test_source.js"
   },
   "dependencies": {
     "xlsx": "^0.18.5"

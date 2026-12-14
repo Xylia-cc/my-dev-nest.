@@ -108,11 +108,12 @@
   <div class="panel">
     <h2><span class="step">1</span> 计算规则</h2>
     <div class="rules-compact">
-      <span><b>① 优先级</b>同仓抢同一子件，按「子件销量=父件日均×配比」降序分配，销量大的先拿</span>
-      <span><b>② 可替换</b>同(父件,替换组)子件互为替代；替代件配比取「配比」列，主件配比取备注「换配比:N」（主件未列出则按此隐式加入）；先扣替代件，用尽再扣主件</span>
-      <span><b>③ 共享</b>库存按「仓库+子件」隔离；某父件凑不齐1套时释放已占库存，给能组的父件</span>
-      <span><b>④ 齐套</b>所有子件×配比都满足才算1套，按需求封顶；不足1套的碎片不使用、不消耗</span>
-      <span><b>⑤ 关系类别</b>同父件可拆「供应商子件/单一子件」两组，各自独立核算；两组按需求表中对应自己类别的需求行独立封顶，同池公平竞争</span>
+      <span><b>① 需求来源</b>需求表可标「大补货」/「额外」；<b>大补货先满足</b>（优先于销量），用剩的库存再满足额外需求；大补货不齐套释放的库存，额外需求可用</span>
+      <span><b>② 优先级</b>同一来源内抢同一子件，按「子件销量=父件日均×配比」降序分配，销量大的先拿</span>
+      <span><b>③ 可替换</b>同(父件,替换组)子件互为替代；替代件配比取「配比」列，主件配比取备注「换配比:N」（主件未列出则按此隐式加入）；先扣替代件，用尽再扣主件</span>
+      <span><b>④ 共享</b>库存按「仓库+子件」隔离；某父件凑不齐1套时释放已占库存，给能组的父件</span>
+      <span><b>⑤ 齐套</b>所有子件×配比都满足才算1套，按需求封顶；不足1套的碎片不使用、不消耗</span>
+      <span><b>⑥ 关系类别</b>同父件可拆「供应商子件/单一子件」两组，各自独立核算；两组按需求表中对应自己类别的需求行独立封顶，同池公平竞争</span>
     </div>
     <div class="note mt">口径变更：早期「供应商组优先取料」已移除，现统一按销量排序，两组各按自身需求封顶。</div>
   </div>
@@ -146,8 +147,9 @@
         &nbsp;&nbsp;· 替换组 = 同组子件互为替代；<b>配比对应</b>：【子件列】那个料（替代件）配比取【配比列】；【替换组列】那个料（主件）配比取【备注「换配比:N」】；主件若已在【子件列】显式列出则取其自身配比，备注也为空时取同组替代件的配比。<br>
         &nbsp;&nbsp;&nbsp;&nbsp;例：子件=1764992(配比2)、替换组=1822303、备注=换配比:1 → 替代件1764992配比=2，主件1822303配比=1，先扣替代件再扣主件<br>
         &nbsp;&nbsp;· 关系类别(可空)：同父件行可填「供应商子件」/「单一子件」，用于把该父件拆成<b>不同组装组</b>；两组各按需求表中对应自己类别的需求行独立封顶，同池公平竞争。空白=单一子件<br>
-        <b>需求（按仓库）</b>：父件, 仓库, 需求, [销量], [关系类别]（销量用于优先级，缺省0）<br>
+        <b>需求（按仓库）</b>：父件, 仓库, 需求, [销量], [关系类别], [需求来源]（销量用于优先级，缺省0）<br>
         &nbsp;&nbsp;· 关系类别(可空)：供应商子件/单一子件；各组按对应自己类别的需求行独立封顶。空白=单一子件<br>
+        &nbsp;&nbsp;· <b>需求来源(可空)</b>：大补货 / 额外。<b>大补货先满足</b>（优先于销量），剩余库存再满足额外需求；大补货不齐套释放的库存额外需求可用。空白=额外
         <b>库存（按仓库）</b>：子件, 仓库, 库存<br>
         &nbsp;&nbsp;· 每个仓库的父件需求<b>只能使用本仓库</b>的子件库存<br>
         &nbsp;&nbsp;· <b>列序可任意</b>，引擎按表头名识别列，不依赖 A/B/C 列位置
@@ -201,19 +203,23 @@
       ['父件','子件','配比','替换组','备注','关系类别'],
       ['例P1','例C1',1,'','',''],
       ['例P1','例C2b',1,'例C2','换配比:2',''],
-      ['例P1','例C3',1,'','','供应商子件']
+      ['例P1','例C3',1,'','','供应商子件'],
+      ['例P2','例C4',1,'','','']
     ]), 'BOM关系');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-      ['父件','仓库','需求','销量','关系类别'],
-      ['例P1','仓A',100,1000,''],
-      ['例P1','仓A',100,1000,'供应商子件']
+      ['父件','仓库','需求','销量','关系类别','需求来源'],
+      ['例P1','仓A',100,1000,'',''],
+      ['例P1','仓A',100,1000,'供应商子件',''],
+      ['例P2','仓A',80,500,'','大补货'],
+      ['例P2','仓A',20,500,'','额外']
     ]), '需求');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['子件','仓库','库存'],
       ['例C1','仓A',200],
       ['例C2b','仓A',50],
       ['例C2','仓A',100],
-      ['例C3','仓A',150]
+      ['例C3','仓A',150],
+      ['例C4','仓A',300]
     ]), '库存');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['字段说明', ''],
@@ -226,8 +232,9 @@
       ['', '关系类别(可空) = 供应商子件 / 单一子件，用于把同一父件拆成不同组装组；两组各按需求表中对应自己类别的需求行独立封顶。空白=单一子件'],
       ['', 'BOM关系表不含仓库列（父件级展开，各仓共用）'],
       ['', '列序可任意，引擎按表头名识别列，不依赖 A/B/C 列位置'],
-      ['需求', '父件, 仓库, 需求, 销量, [关系类别]（销量用于共享料优先级，缺省0）'],
+      ['需求', '父件, 仓库, 需求, 销量, [关系类别], [需求来源]（销量用于共享料优先级，缺省0）'],
       ['', '关系类别(可空) = 供应商子件 / 单一子件；两组各按自身对应类别的需求行独立封顶。空白=单一子件'],
+      ['', '需求来源(可空) = 大补货 / 额外。大补货先满足（优先于销量），剩余库存再满足额外需求；大补货不齐套释放的库存额外需求可用。空白=额外'],
       ['库存', '子件, 仓库, 库存（同仓同子件多行会累加）'],
       ['', ''],
       ['用法', '三张表放进同一个 Excel 的三个工作表即可，sheet 名含 BOM关系 / 需求 / 库存 关键字。']
@@ -326,13 +333,16 @@
 
     // result table
     var rt = $('resultTable');
-    var h = '<thead><tr><th>仓库</th><th>父件</th><th class="r">销量</th><th class="r">需求</th><th class="r">组装量</th><th class="r">缺口</th><th>齐套率</th><th>关系类别</th></tr></thead><tbody>';
+    var h = '<thead><tr><th>仓库</th><th>父件</th><th>需求来源</th><th class="r">销量</th><th class="r">需求</th><th class="r">组装量</th><th class="r">缺口</th><th>齐套率</th><th>关系类别</th></tr></thead><tbody>';
     res.results.forEach(function(r){
       var cls = r.assembled>=r.demand ? 'ok' : (r.assembled>0?'warn':'bad');
       var rr = r.demand>0 ? (r.assembled/r.demand*100).toFixed(0)+'%' : '-';
       var catLabel = r.category || '单一子件';
       var catCls = r.isSupplier ? 'ok' : 'mut';
+      var srcLabel = r.source || '额外';
+      var srcCls = srcLabel === '大补货' ? 'ok' : 'mut';
       h += '<tr><td>'+esc(r.warehouse)+'</td><td>'+esc(r.parent)+'</td>'+
+           '<td><span class="pill '+srcCls+'">'+esc(srcLabel)+'</span></td>'+
            '<td class="r">'+r.sales+'</td><td class="r">'+r.demand+'</td>'+
            '<td class="r '+cls+'"><b>'+r.assembled+'</b></td>'+
            '<td class="r '+(r.shortfall>0?'bad':'')+'">'+r.shortfall+'</td>'+
@@ -407,9 +417,9 @@
 
   function buildCsv(res){
     var lines = [];
-    lines.push('仓库,父件,销量,需求,组装量,缺口,关系类别');
+    lines.push('仓库,父件,需求来源,销量,需求,组装量,缺口,关系类别');
     res.results.forEach(function(r){
-      lines.push([r.warehouse,r.parent,r.sales,r.demand,r.assembled,r.shortfall,(r.category||'单一子件')].map(csvCell).join(','));
+      lines.push([r.warehouse,r.parent,(r.source||'额外'),r.sales,r.demand,r.assembled,r.shortfall,(r.category||'单一子件')].map(csvCell).join(','));
     });
     lines.push('');
     lines.push('父件实际消耗明细（实际组成套消耗的子件：实际消耗 = 覆盖套数 × 该子件配比；按关系1/2 拆分）');
@@ -482,8 +492,8 @@
     if(!LAST) return;
     if(typeof XLSX==='undefined'){ alert('XLSX 组件未加载（可能离线），请用导出CSV。'); return; }
     var wb = XLSX.utils.book_new();
-    var resRows = [['仓库','父件','销量','需求','组装量','缺口','关系类别']];
-    LAST.results.forEach(function(r){ resRows.push([r.warehouse,xnum(r.parent),xnum(r.sales),xnum(r.demand),xnum(r.assembled),xnum(r.shortfall),(r.category||'单一子件')]); });
+    var resRows = [['仓库','父件','需求来源','销量','需求','组装量','缺口','关系类别']];
+    LAST.results.forEach(function(r){ resRows.push([r.warehouse,xnum(r.parent),(r.source||'额外'),xnum(r.sales),xnum(r.demand),xnum(r.assembled),xnum(r.shortfall),(r.category||'单一子件')]); });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resRows), '组装结果');
     var cdRows = [['仓库','父件','子件','类型','配比','覆盖套数','实际消耗','关系','类别']];
     (LAST.consumptionDetail||[]).forEach(function(c){ cdRows.push([c.warehouse,xnum(c.parent),xnum(c.child),(c.isPrimary?'主件':'替代件'),xnum(c.ratio),xnum(c.setsCovered),xnum(c.used),'关系'+(c.relation||1),(c.category||'单一子件')]); });
